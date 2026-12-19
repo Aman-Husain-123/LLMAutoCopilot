@@ -559,3 +559,49 @@ def test_parallel_slots_with_max_concurrency(tmp_path):
                 assert entered == 2
 
     asyncio.run(run())
+
+
+def test_failed_installed_refresh_clears_stale_cache(state):
+    client, fake, _ = state
+    assert client.get("/health/ready").status_code == 200
+    assert client.get("/v1/models").json()["online"] is True
+    fake.online = False
+    assert client.get("/health/ready").status_code == 503
+    assert client.get("/v1/models").json()["online"] is False
+
+
+def test_reasoning_reference_gets_larger_judge_budget(state):
+    client, fake, _ = state
+    seen = []
+    original = fake.send_request
+
+    async def recording(model, messages, max_tokens, seconds, schema=None):
+        seen.append((model.reasoning_effort, max_tokens, schema is not None))
+        return await original(model, messages, max_tokens, seconds, schema)
+
+    fake.send_request = recording
+    fake.responses.extend(
+        [
+            "Caching avoids recomputing or refetching data.",
+            "Caching avoids recomputing or refetching data.",
+            json.dumps({"answer_score": 5, "reference_score": 5}),
+        ]
+    )
+    cfg = client.get("/v1/routing-config").json()
+    for m in cfg["config"]["models"]:
+        if m["id"] == cfg["config"]["reference_model"]:
+            m["reasoning_effort"] = "low"
+    assert client.put(
+        "/v1/routing-config", json={"expected_version": 1, "config": cfg["config"]}
+    ).is_success
+    response = client.post(
+        "/v1/completions",
+        json={
+            "prompt": "Why does caching reduce latency?",
+            "task_type": "qa",
+            "verification_mode": "strict",
+        },
+    )
+    assert response.status_code == 200
+    judge_calls = [item for item in seen if item[0] == "low" and item[2]]
+    assert judge_calls and judge_calls[0][1] == 1024

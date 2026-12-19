@@ -28,11 +28,19 @@ async function proxy(request: NextRequest, context: Context) {
   }
   if (["POST", "PUT"].includes(request.method)) {
     const origin = request.headers.get("origin");
-    if (origin && new URL(origin).host !== request.headers.get("host")) {
-      return Response.json(
-        { error: { message: "Use the local dashboard origin." } },
-        { status: 403 },
-      );
+    if (origin) {
+      let originHost: string | null = null;
+      try {
+        originHost = new URL(origin).host;
+      } catch {
+        originHost = null;
+      }
+      if (originHost !== request.headers.get("host")) {
+        return Response.json(
+          { error: { message: "Use the local dashboard origin." } },
+          { status: 403 },
+        );
+      }
     }
   }
   try {

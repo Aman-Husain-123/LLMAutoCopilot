@@ -50,7 +50,12 @@ class Service:
             now = time.monotonic()
             if not force and ttl > 0 and self._installed_cache is not None and now < self._installed_expires:
                 return self._installed_cache
-            models = await self.provider.installed()
+            try:
+                models = await self.provider.installed()
+            except Exception:
+                self._installed_cache = None
+                self._installed_expires = 0.0
+                raise
             if ttl > 0:
                 self._installed_cache = models
                 self._installed_expires = time.monotonic() + ttl
@@ -397,7 +402,8 @@ class Service:
                 "reference_answer_id": ref_id,
             }, ((reference, ref_id) if not match else None)
         evaluation = judge_messages(req, answer, reference)
-        if not fits(ref, evaluation, 128):
+        judge_tokens = 1024 if ref.reasoning_effort not in (None, "none") else 128
+        if not fits(ref, evaluation, judge_tokens):
             return {"status": "inconclusive", "reason": "rubric_context_budget"}, None
         judged, _ = await self.invoke(
             request_id,
@@ -405,7 +411,7 @@ class Service:
             registry.get("digest"),
             "judge",
             evaluation,
-            128,
+            judge_tokens,
             deadline,
             JUDGE_SCHEMA,
         )
