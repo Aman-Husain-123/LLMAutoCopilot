@@ -20,12 +20,15 @@ import {
   LayoutDashboard,
   ListFilter,
   Menu,
+  MessageSquare,
   Moon,
   RefreshCw,
   ScanLine,
+  Send,
   SlidersHorizontal,
   Sun,
   Terminal,
+  Trash2,
   X,
   Zap,
 } from "lucide-react";
@@ -40,6 +43,7 @@ const tasks = [
 ];
 const nav = [
   { name: "Overview", icon: LayoutDashboard },
+  { name: "Test chatbot", icon: MessageSquare },
   { name: "Playground", icon: Terminal },
   { name: "Request log", icon: ListFilter },
   { name: "Models", icon: Layers3 },
@@ -113,17 +117,26 @@ type Completion = {
   request_id: string;
   answer_id: string;
   content: string;
-  model: { id: string; digest?: string };
+  model: { provider?: string; id: string; digest?: string | null };
   routing: {
     tier: string;
     effective_tier: string;
     classifier_version: string;
     confidence: number | null;
+    ranking_basis?: string;
     policy_version: number;
     reasons: string[];
+    exclusions?: Record<string, string>;
     fallback_used: boolean;
+    initial_model?: string;
   };
-  verification: { status: string; reason?: string };
+  usage?: {
+    input_tokens: number | null;
+    output_tokens: number | null;
+    status: string;
+  };
+  accounting?: Accounting;
+  verification: { status: string; mode?: string; sampled?: boolean; reason?: string; score?: number | null };
   latency_ms: number;
 };
 type Detail = {
@@ -135,8 +148,11 @@ type Detail = {
   attempts: {
     id: string;
     model: string;
+    provider?: string;
     purpose: string;
     status: string;
+    input_tokens?: number | null;
+    output_tokens?: number | null;
     inference_ms: number | null;
   }[];
 };
@@ -790,6 +806,13 @@ export default function Page() {
                 </button>
               </div>
             </>
+          )}
+          {view === "Test chatbot" && (
+            <TestChatbot
+              config={config}
+              select={setDetailId}
+              refresh={refresh}
+            />
           )}
           {view === "Playground" && (
             <Playground
@@ -1659,5 +1682,524 @@ function Audit({ id, close }: { id: string; close: () => void }) {
         )}
       </dialog>
     </div>
+  );
+}
+
+type ChatMessage = {
+  id: string;
+  role: "user" | "assistant";
+  prompt: string;
+  taskType: string;
+  mode: string;
+  createdAt: number;
+  completion?: Completion;
+  detail?: Detail;
+  error?: string;
+  pending?: boolean;
+};
+
+const starterPrompts: { label: string; taskType: string; prompt: string }[] = [
+  {
+    label: "Simple QA",
+    taskType: "qa",
+    prompt: "What is the difference between p50 and p95 latency in one sentence?",
+  },
+  {
+    label: "Complex reasoning",
+    taskType: "reasoning",
+    prompt:
+      "Compare tradeoffs and derive the best strategy to optimize multi-step LLM routing with conflicting latency and accuracy constraints.",
+  },
+  {
+    label: "Extraction",
+    taskType: "extraction",
+    prompt: "Order #914 from Northwind Labs dated 2026-12-10 totaling $1,250.00.",
+  },
+  {
+    label: "Classification",
+    taskType: "classification",
+    prompt: "My invoice shows a duplicate charge on December 5th.",
+  },
+];
+
+function TestChatbot({
+  config,
+  select,
+  refresh,
+}: {
+  config?: Config;
+  select: (id: string) => void;
+  refresh: () => Promise<void>;
+}) {
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [prompt, setPrompt] = useState("");
+  const [taskType, setTaskType] = useState("qa");
+  const [mode, setMode] = useState("strict");
+  const [options, setOptions] = useState("order_id, vendor, total");
+  const [labels, setLabels] = useState("billing, technical, account");
+  const [busy, setBusy] = useState(false);
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+
+  async function sendPrompt(override?: { taskType?: string; prompt?: string }) {
+    const text = (override?.prompt ?? prompt).trim();
+    const chosenTask = override?.taskType ?? taskType;
+    if (!text || busy) return;
+
+    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    const userMsg: ChatMessage = {
+      id: id + "-u",
+      role: "user",
+      prompt: text,
+      taskType: chosenTask,
+      mode,
+      createdAt: Date.now(),
+    };
+    const pendingMsg: ChatMessage = {
+      id: id + "-a",
+      role: "assistant",
+      prompt: text,
+      taskType: chosenTask,
+      mode,
+      createdAt: Date.now(),
+      pending: true,
+    };
+    setMessages((prev) => [...prev, userMsg, pendingMsg]);
+    if (!override) setPrompt("");
+    setBusy(true);
+
+    const payload: Record<string, unknown> = {
+      prompt: text,
+      task_type: chosenTask,
+      verification_mode: mode,
+      max_output_tokens: 512,
+      timeout_seconds: 120,
+    };
+    if (chosenTask === "extraction") {
+      payload.required_fields = options
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+    }
+    if (chosenTask === "classification") {
+      payload.labels = labels
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+    }
+
+    try {
+      const completion = await api<Completion>("completions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      let detail: Detail | undefined;
+      try {
+        detail = await api<Detail>("requests/" + completion.request_id);
+      } catch {
+        // Completion metadata is still shown even if detail lookup fails.
+      }
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === pendingMsg.id
+            ? { ...m, pending: false, completion, detail }
+            : m,
+        ),
+      );
+      setExpanded((prev) => ({ ...prev, [pendingMsg.id]: true }));
+      void refresh();
+    } catch (e) {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === pendingMsg.id
+            ? { ...m, pending: false, error: (e as Error).message }
+            : m,
+        ),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <Heading
+        label="Test chatbot"
+        description="Send any prompt to evaluate routing decisions, model selection, latency, tokens, and every behind-the-scenes attempt."
+      >
+        <button
+          type="button"
+          className="secondary"
+          disabled={!messages.length || busy}
+          onClick={() => {
+            setMessages([]);
+            setExpanded({});
+          }}
+        >
+          <Trash2 size={15} /> Clear chat
+        </button>
+      </Heading>
+
+      <div className="chat-shell card">
+        <div className="chat-stream" role="log" aria-live="polite">
+          {!messages.length ? (
+            <div className="chat-empty">
+              <MessageSquare size={26} />
+              <h3>Ready to test your router</h3>
+              <p className="muted">
+                Type any prompt below or pick a starter example to see which
+                model answers, how long it takes, and why it was chosen.
+              </p>
+              <div className="starter-grid">
+                {starterPrompts.map((item) => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    className="starter-chip"
+                    onClick={() => {
+                      setTaskType(item.taskType);
+                      void sendPrompt({
+                        taskType: item.taskType,
+                        prompt: item.prompt,
+                      });
+                    }}
+                  >
+                    <strong>{item.label}</strong>
+                    <span>{item.prompt}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            messages.map((msg) => {
+              if (msg.role === "user") {
+                return (
+                  <div key={msg.id} className="chat-row user">
+                    <div className="chat-bubble user">
+                      <div className="chat-bubble-head">
+                        <span>You</span>
+                        <span className="mono">{msg.taskType} · {msg.mode}</span>
+                      </div>
+                      <p>{msg.prompt}</p>
+                    </div>
+                  </div>
+                );
+              }
+              const comp = msg.completion;
+              const det = msg.detail;
+              const acct = det?.accounting ?? comp?.accounting;
+              const isOpen = !!expanded[msg.id];
+              const exclusions = comp?.routing.exclusions
+                ? Object.entries(comp.routing.exclusions)
+                : [];
+              return (
+                <div key={msg.id} className="chat-row assistant">
+                  <div className="chat-bubble assistant">
+                    {msg.pending ? (
+                      <div className="chat-pending">
+                        <RefreshCw size={15} className="spin" />
+                        <span>
+                          Routing prompt, running inference, and verifying…
+                        </span>
+                      </div>
+                    ) : msg.error ? (
+                      <div className="notice error" role="alert">
+                        {msg.error}
+                      </div>
+                    ) : comp ? (
+                      <>
+                        <div className="chat-meta-strip">
+                          <span className="meta-pill model mono">
+                            <Zap size={12} /> {comp.model.id}
+                          </span>
+                          <span className="meta-pill">
+                            tier: {comp.routing.effective_tier}
+                          </span>
+                          <span className="meta-pill">
+                            <Clock3 size={12} /> {duration(comp.latency_ms)}
+                          </span>
+                          {acct && (
+                            <span className="meta-pill">
+                              {count(acct.input_tokens)} in /{" "}
+                              {count(acct.output_tokens)} out
+                            </span>
+                          )}
+                          {acct?.estimated_token_cost_usd != null && (
+                            <span className="meta-pill">
+                              {usd(acct.estimated_token_cost_usd)} est.
+                            </span>
+                          )}
+                          <Badge
+                            value={
+                              det?.verification?.status ??
+                              comp.verification.status
+                            }
+                          />
+                          {comp.routing.fallback_used && (
+                            <span className="badge inconclusive">
+                              <i /> fallback
+                            </span>
+                          )}
+                        </div>
+
+                        <pre className="chat-answer">{comp.content}</pre>
+
+                        <div className="chat-actions">
+                          <button
+                            type="button"
+                            className="text-link"
+                            aria-expanded={isOpen}
+                            onClick={() =>
+                              setExpanded((prev) => ({
+                                ...prev,
+                                [msg.id]: !isOpen,
+                              }))
+                            }
+                          >
+                            <ChevronRight
+                              size={14}
+                              style={{
+                                transform: isOpen ? "rotate(90deg)" : undefined,
+                                transition: "transform 0.15s ease",
+                              }}
+                            />
+                            {isOpen
+                              ? "Hide behind the scenes"
+                              : "Show behind the scenes"}
+                          </button>
+                          <button
+                            type="button"
+                            className="text-link"
+                            onClick={() => select(comp.request_id)}
+                          >
+                            Open full audit <ArrowUpRight size={13} />
+                          </button>
+                        </div>
+
+                        {isOpen && (
+                          <div className="bts-panel">
+                            <div className="bts-grid">
+                              <div>
+                                <h4>Routing decision</h4>
+                                <dl>
+                                  <div>
+                                    <dt>Provider</dt>
+                                    <dd className="mono">
+                                      {comp.model.provider ?? "—"}
+                                    </dd>
+                                  </div>
+                                  <div>
+                                    <dt>Initial model</dt>
+                                    <dd className="mono">
+                                      {comp.routing.initial_model ??
+                                        comp.model.id}
+                                    </dd>
+                                  </div>
+                                  <div>
+                                    <dt>Selected model</dt>
+                                    <dd className="mono">{comp.model.id}</dd>
+                                  </div>
+                                  <div>
+                                    <dt>Classified / effective tier</dt>
+                                    <dd>
+                                      {comp.routing.tier} →{" "}
+                                      {comp.routing.effective_tier}
+                                    </dd>
+                                  </div>
+                                  <div>
+                                    <dt>Classifier / policy</dt>
+                                    <dd className="mono">
+                                      {comp.routing.classifier_version} · v
+                                      {comp.routing.policy_version}
+                                    </dd>
+                                  </div>
+                                  <div>
+                                    <dt>Confidence</dt>
+                                    <dd>{pct(comp.routing.confidence)}</dd>
+                                  </div>
+                                  <div>
+                                    <dt>Ranking basis</dt>
+                                    <dd>
+                                      {comp.routing.ranking_basis
+                                        ? pretty(comp.routing.ranking_basis)
+                                        : "—"}
+                                    </dd>
+                                  </div>
+                                  <div>
+                                    <dt>Reasons</dt>
+                                    <dd>
+                                      {comp.routing.reasons
+                                        .map(pretty)
+                                        .join(", ")}
+                                    </dd>
+                                  </div>
+                                  {exclusions.length > 0 && (
+                                    <div>
+                                      <dt>Excluded models</dt>
+                                      <dd className="mono">
+                                        {exclusions
+                                          .map(
+                                            ([id, why]) =>
+                                              `${id} (${pretty(why)})`,
+                                          )
+                                          .join(", ")}
+                                      </dd>
+                                    </div>
+                                  )}
+                                </dl>
+                              </div>
+                              <div>
+                                <h4>Timing & attempts</h4>
+                                <dl>
+                                  <div>
+                                    <dt>End-to-end latency</dt>
+                                    <dd>{duration(comp.latency_ms)}</dd>
+                                  </div>
+                                  <div>
+                                    <dt>Total inference time</dt>
+                                    <dd>{duration(acct?.inference_ms)}</dd>
+                                  </div>
+                                  <div>
+                                    <dt>Total attempts</dt>
+                                    <dd>{count(acct?.attempts)}</dd>
+                                  </div>
+                                  <div>
+                                    <dt>Verification</dt>
+                                    <dd>
+                                      {det?.verification?.status ??
+                                        comp.verification.status}
+                                      {(det?.verification?.reason ??
+                                        comp.verification.reason) &&
+                                        ` (${pretty(
+                                          (det?.verification?.reason ??
+                                            comp.verification.reason) ||
+                                            "",
+                                        )})`}
+                                    </dd>
+                                  </div>
+                                  <div>
+                                    <dt>Accounting</dt>
+                                    <dd>
+                                      {acct?.complete
+                                        ? "Complete"
+                                        : "Incomplete"}
+                                    </dd>
+                                  </div>
+                                </dl>
+                                {det?.attempts && det.attempts.length > 0 && (
+                                  <div className="attempts">
+                                    {det.attempts.map((a) => (
+                                      <div key={a.id}>
+                                        <span className="mono">
+                                          {a.model}
+                                          <small>
+                                            {pretty(a.purpose)} · {a.status} ·{" "}
+                                            {count(a.input_tokens ?? undefined)}{" "}
+                                            in /{" "}
+                                            {count(
+                                              a.output_tokens ?? undefined,
+                                            )}{" "}
+                                            out
+                                          </small>
+                                        </span>
+                                        <strong>
+                                          {duration(a.inference_ms)}
+                                        </strong>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                            {det?.correction && (
+                              <div className="bts-correction">
+                                <h4>Suggested correction</h4>
+                                <pre>{det.correction}</pre>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </>
+                    ) : null}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        <form
+          className="chat-composer"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void sendPrompt();
+          }}
+        >
+          <div className="chat-controls">
+            <select
+              aria-label="Chat task type"
+              value={taskType}
+              onChange={(e) => setTaskType(e.target.value)}
+            >
+              {tasks.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Chat verification mode"
+              value={mode}
+              onChange={(e) => setMode(e.target.value)}
+            >
+              <option value="strict">strict verify</option>
+              <option value="background" disabled={!config?.store_content}>
+                background verify
+                {!config?.store_content ? " (STORE_CONTENT=false)" : ""}
+              </option>
+              <option value="off">verification off</option>
+            </select>
+            {taskType === "extraction" && (
+              <input
+                aria-label="Required fields"
+                placeholder="fields: order_id, vendor, total"
+                value={options}
+                onChange={(e) => setOptions(e.target.value)}
+              />
+            )}
+            {taskType === "classification" && (
+              <input
+                aria-label="Classification labels"
+                placeholder="labels: billing, technical"
+                value={labels}
+                onChange={(e) => setLabels(e.target.value)}
+              />
+            )}
+          </div>
+          <div className="chat-input-row">
+            <textarea
+              aria-label="Test prompt"
+              rows={2}
+              placeholder="Ask anything to test routing… (Enter to send, Shift+Enter for new line)"
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  void sendPrompt();
+                }
+              }}
+            />
+            <button
+              type="submit"
+              className="primary chat-send"
+              disabled={busy || !prompt.trim()}
+            >
+              <Send size={15} /> {busy ? "Running…" : "Send"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </>
   );
 }
