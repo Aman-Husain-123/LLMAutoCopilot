@@ -7,9 +7,11 @@ import {
   ArrowRight,
   ArrowUpRight,
   ChartNoAxesColumnIncreasing,
+  Check,
   ChevronRight,
   CircleHelp,
   Clock3,
+  Copy,
   Database,
   FlaskConical,
   Gauge,
@@ -183,6 +185,43 @@ function count(value?: number) {
 function saveFile(name: string, value: unknown) {
   const url = URL.createObjectURL(
     new Blob([JSON.stringify(value, null, 2)], { type: "application/json" }),
+  );
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function csvCell(value: unknown) {
+  const text = value == null ? "" : String(value);
+  return /[",\r\n]/.test(text) ? '"' + text.replaceAll('"', '""') + '"' : text;
+}
+function saveCsv(name: string, rows: RequestRow[]) {
+  const columns = [
+    "request_id",
+    "created_at",
+    "status",
+    "task_type",
+    "model",
+    "tier",
+    "version",
+    "verification",
+    "latency_ms",
+  ] as const;
+  const header = columns.join(",");
+  const lines = rows.map((row) =>
+    columns
+      .map((col) =>
+        col === "created_at"
+          ? csvCell(new Date(row.created_at * 1000).toISOString())
+          : csvCell(row[col]),
+      )
+      .join(","),
+  );
+  const url = URL.createObjectURL(
+    new Blob([[header, ...lines].join("\r\n")], {
+      type: "text/csv;charset=utf-8",
+    }),
   );
   const link = document.createElement("a");
   link.href = url;
@@ -702,6 +741,13 @@ export default function Page() {
                 label="Request log"
                 description="Inspect routing decisions and every inference attempt."
               >
+                <button
+                  className="secondary"
+                  disabled={!filteredRows.length}
+                  onClick={() => saveCsv("autopilot-audit.csv", filteredRows)}
+                >
+                  <ArrowDownToLine size={15} /> Export CSV
+                </button>
                 <button
                   className="secondary"
                   onClick={() => saveFile("autopilot-audit.json", filteredRows)}
@@ -1309,6 +1355,16 @@ function Audit({ id, close }: { id: string; close: () => void }) {
   const [tier, setTier] = useState("simple");
   const [reason, setReason] = useState("");
   const [feedback, setFeedback] = useState("");
+  const [copied, setCopied] = useState<"" | "id" | "content">("");
+  async function copyText(kind: "id" | "content", text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(kind);
+      setTimeout(() => setCopied((prev) => (prev === kind ? "" : prev)), 1500);
+    } catch {
+      // Clipboard API unavailable in restricted contexts.
+    }
+  }
   useEffect(() => {
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
@@ -1364,7 +1420,18 @@ function Audit({ id, close }: { id: string; close: () => void }) {
         <div className="panel-heading">
           <div>
             <h2>Request details</h2>
-            <p className="mono">{id}</p>
+            <p className="mono">
+              {id}{" "}
+              <button
+                type="button"
+                className="text-link"
+                aria-label="Copy request ID"
+                onClick={() => void copyText("id", id)}
+              >
+                {copied === "id" ? <Check size={12} /> : <Copy size={12} />}
+                {copied === "id" ? "Copied" : "Copy"}
+              </button>
+            </p>
           </div>
           <button
             autoFocus
@@ -1386,7 +1453,29 @@ function Audit({ id, close }: { id: string; close: () => void }) {
             {detail.verification?.reason && (
               <p className="muted">{pretty(detail.verification.reason)}</p>
             )}
-            {detail.response.content && <pre>{detail.response.content}</pre>}
+            {detail.response.content && (
+              <>
+                <div className="result-title" style={{ marginTop: 12 }}>
+                  <h3>Response</h3>
+                  <button
+                    type="button"
+                    className="text-link"
+                    aria-label="Copy response content"
+                    onClick={() =>
+                      void copyText("content", detail.response.content || "")
+                    }
+                  >
+                    {copied === "content" ? (
+                      <Check size={12} />
+                    ) : (
+                      <Copy size={12} />
+                    )}
+                    {copied === "content" ? "Copied" : "Copy"}
+                  </button>
+                </div>
+                <pre>{detail.response.content}</pre>
+              </>
+            )}
             {detail.correction && (
               <>
                 <h3>Suggested correction</h3>
