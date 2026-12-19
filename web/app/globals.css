@@ -99,6 +99,7 @@ body {
   font-family: Inter, "Segoe UI", Arial, sans-serif;
   font-size: 14px;
   line-height: 1.45;
+  overflow-x: clip;
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 button,
@@ -809,11 +810,16 @@ dd {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .chart-grid {
-    gap: 10px;
+    grid-template-columns: 1fr;
+    gap: 12px;
   }
   .heading {
     align-items: flex-start;
     flex-wrap: wrap;
+  }
+  .bts-grid,
+  .starter-grid {
+    grid-template-columns: 1fr;
   }
 }
 @media (max-width: 640px) {
@@ -826,13 +832,18 @@ dd {
     left: 0;
     top: 58px;
     height: calc(100dvh - 58px);
-    width: 220px;
-    z-index: 4;
+    width: min(260px, 82vw);
+    z-index: 6;
+    overflow-y: auto;
+    box-shadow: 0 18px 40px #00000055;
   }
   .sidebar.opened {
     display: flex;
   }
   .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 5;
     min-height: 58px;
     padding-inline: 13px;
   }
@@ -842,23 +853,116 @@ dd {
     min-height: 30px;
   }
   main {
-    padding: 22px 13px;
+    padding: 18px 12px 24px;
   }
   .chart-grid,
-  .model-grid {
+  .model-grid,
+  .form-grid {
     grid-template-columns: 1fr;
   }
   .metric-grid {
     gap: 8px;
   }
   .metric {
-    min-height: 98px;
+    min-height: 96px;
   }
   h1 {
-    font-size: 29px;
+    font-size: 26px;
   }
   .policy,
   .theme-label {
+    display: none;
+  }
+  .actions {
+    width: 100%;
+  }
+  .filter-row {
+    gap: 6px;
+  }
+  .filter-row select,
+  .filter-row input,
+  .filter-row .search-input {
+    flex: 1 1 140px;
+    min-width: 0;
+    width: auto;
+  }
+  .panel,
+  .drawer {
+    padding: 14px;
+  }
+  .panel-heading {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .benchmark-strip {
+    grid-template-columns: 1fr 1fr;
+  }
+  .benchmark-strip > div:first-child {
+    grid-column: span 2;
+  }
+  .benchmark-strip button {
+    justify-self: start;
+  }
+  .trend-bars {
+    grid-template-columns: repeat(auto-fit, minmax(38px, 1fr));
+    overflow-x: auto;
+    padding-bottom: 4px;
+  }
+  .chat-shell {
+    min-height: calc(100dvh - 190px);
+  }
+  .chat-stream {
+    padding: 12px;
+    max-height: none;
+  }
+  .chat-bubble {
+    padding: 10px 12px;
+  }
+  .chat-bubble.user {
+    max-width: 94%;
+  }
+  .chat-bubble-head,
+  .chat-actions {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .chat-composer {
+    padding: 10px 12px;
+  }
+  .chat-controls select,
+  .chat-controls input {
+    flex: 1 1 130px;
+    min-width: 0;
+  }
+  .chat-input-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .chat-send {
+    min-height: 40px;
+    width: 100%;
+  }
+  dl div {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  dd {
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+  .footnote button {
+    margin-left: 0;
+  }
+}
+@media (max-width: 440px) {
+  .metric-grid {
+    grid-template-columns: 1fr;
+  }
+  .crumb > span:first-of-type,
+  .crumb > svg {
+    display: none;
+  }
+  .top-meta > span:first-child {
     display: none;
   }
 }
@@ -939,12 +1043,27 @@ dd {
   .benchmark-strip button {
     justify-self: start;
   }
+  .trend-bars {
+    grid-template-columns: repeat(auto-fit, minmax(38px, 1fr));
+    overflow-x: auto;
+    padding-bottom: 4px;
+  }
+  .filter-row {
+    gap: 6px;
+  }
+  .filter-row select,
+  .filter-row input,
+  .filter-row .search-input {
+    flex: 1 1 140px;
+    min-width: 0;
+    width: auto;
+  }
 }
 
 .chat-shell {
   display: flex;
   flex-direction: column;
-  min-height: calc(100vh - 230px);
+  min-height: calc(100dvh - 230px);
   overflow: hidden;
 }
 .chat-stream {
@@ -954,7 +1073,7 @@ dd {
   flex-direction: column;
   gap: 16px;
   overflow-y: auto;
-  max-height: calc(100vh - 370px);
+  max-height: calc(100dvh - 370px);
 }
 .chat-empty {
   margin: auto;
@@ -1152,5 +1271,41 @@ dd {
   .bts-grid,
   .starter-grid {
     grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 640px) {
+  .chat-shell {
+    min-height: calc(100dvh - 190px);
+  }
+  .chat-stream {
+    padding: 12px;
+    max-height: none;
+  }
+  .chat-bubble {
+    padding: 10px 12px;
+  }
+  .chat-bubble.user {
+    max-width: 94%;
+  }
+  .chat-bubble-head,
+  .chat-actions {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .chat-composer {
+    padding: 10px 12px;
+  }
+  .chat-controls select,
+  .chat-controls input {
+    flex: 1 1 130px;
+    min-width: 0;
+  }
+  .chat-input-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .chat-send {
+    min-height: 40px;
+    width: 100%;
   }
 }
