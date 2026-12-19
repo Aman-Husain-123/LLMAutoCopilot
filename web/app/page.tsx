@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import {
   Activity,
   ArrowDownToLine,
@@ -493,7 +494,14 @@ export default function Page() {
   ).length;
   const policy = config?.version;
   return (
-    <div className="shell">
+    <MotionConfig reducedMotion="user">
+      <div className="fx-backdrop" aria-hidden="true">
+        <div className="fx-grid" />
+        <div className="fx-orb a" />
+        <div className="fx-orb b" />
+        <div className="fx-orb c" />
+      </div>
+      <div className="shell">
       <aside className={menu ? "sidebar opened" : "sidebar"}>
         <div className="brand">
           <div className="brand-mark">
@@ -512,8 +520,15 @@ export default function Page() {
               className={view === name ? "active" : ""}
               onClick={() => navigate(name)}
             >
+              {view === name && (
+                <motion.span
+                  layoutId="nav-pill"
+                  className="nav-pill"
+                  transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                />
+              )}
               <Icon size={17} />
-              {name}
+              <span>{name}</span>
               {view === name && (
                 <ChevronRight size={14} className="nav-caret" />
               )}
@@ -600,7 +615,14 @@ export default function Page() {
               Connecting to the routing API…
             </div>
           )}
-          <div key={view} className="view-stage">
+          <AnimatePresence mode="wait">
+          <motion.div
+            key={view}
+            initial={{ opacity: 0, y: 18, filter: "blur(6px)" }}
+            animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+            exit={{ opacity: 0, y: -12, filter: "blur(4px)" }}
+            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+          >
           {view === "Overview" && (
             <>
               <Heading
@@ -1104,11 +1126,15 @@ export default function Page() {
               )}
             </>
           )}
-          </div>
+          </motion.div>
+          </AnimatePresence>
         </main>
       </div>
-      {detailId && <Audit id={detailId} close={() => setDetailId("")} />}
+      <AnimatePresence>
+        {detailId && <Audit key={detailId} id={detailId} close={() => setDetailId("")} />}
+      </AnimatePresence>
     </div>
+    </MotionConfig>
   );
 }
 
@@ -1503,11 +1529,22 @@ function Audit({ id, close }: { id: string; close: () => void }) {
     }
   }
   return (
-    <div className="overlay" onClick={close}>
-      <dialog
+    <motion.div
+      className="overlay"
+      onClick={close}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.2 }}
+    >
+      <motion.dialog
         open
         aria-label="Request details"
         className="drawer"
+        initial={{ x: "100%" }}
+        animate={{ x: 0 }}
+        exit={{ x: "100%" }}
+        transition={{ type: "spring", stiffness: 360, damping: 34 }}
         onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
           if (e.key === "Escape") close();
@@ -1682,8 +1719,8 @@ function Audit({ id, close }: { id: string; close: () => void }) {
             </form>
           </>
         )}
-      </dialog>
-    </div>
+      </motion.dialog>
+    </motion.div>
   );
 }
 
