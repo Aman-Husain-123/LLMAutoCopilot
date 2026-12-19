@@ -188,7 +188,7 @@ class OpenAI:
                     raise ApiError(
                         502,
                         "invalid_provider_response",
-                        "OpenAI stopped at max_output_tokens (reasoning models share this budget). Increase max_output_tokens (up to 2048).",
+                        "OpenAI stopped at max_output_tokens (reasoning models share this budget). Increase max_output_tokens (up to 8192).",
                     )
                 raise ValueError("Incomplete completion")
             answer = "".join(

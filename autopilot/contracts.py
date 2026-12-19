@@ -14,7 +14,7 @@ class Completion(BaseModel):
     required_fields: list[str] = Field(default_factory=list, max_length=30)
     labels: list[str] = Field(default_factory=list, max_length=30)
     verification_mode: Literal["background", "strict", "off"] = "strict"
-    max_output_tokens: int = Field(default=256, ge=1, le=2048, strict=True)
+    max_output_tokens: int = Field(default=256, ge=1, le=8192, strict=True)
     timeout_seconds: int = Field(default=120, ge=1, le=300, strict=True)
 
     @field_validator("prompt")

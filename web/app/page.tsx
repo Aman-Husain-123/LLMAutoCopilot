@@ -1772,7 +1772,7 @@ function TestChatbot({
       prompt: text,
       task_type: chosenTask,
       verification_mode: mode,
-      max_output_tokens: chosenTask === "reasoning" ? Math.max(maxTokens, 1536) : maxTokens,
+      max_output_tokens: chosenTask === "reasoning" ? Math.max(maxTokens, 4096) : maxTokens,
       timeout_seconds: 120,
     };
     if (chosenTask === "extraction") {
@@ -2165,7 +2165,7 @@ function TestChatbot({
               value={maxTokens}
               onChange={(e) => setMaxTokens(Number(e.target.value))}
             >
-              {[256, 512, 1024, 1536, 2048].map((budget) => (
+              {[256, 512, 1024, 2048, 4096, 8192].map((budget) => (
                 <option key={budget} value={budget}>
                   max {budget} tokens
                 </option>
