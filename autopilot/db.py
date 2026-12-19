@@ -297,7 +297,8 @@ class DB:
                 else {"status": "running" if job["state"] == "leased" else "pending"}
             )
         _, policy = self.policy(request["version"])
-        accounting = summarize_attempts(attempts, policy.device_hour_usd)
+        model_map = {model.id: model for model in policy.models}
+        accounting = summarize_attempts(attempts, policy.device_hour_usd, model_map)
         accounting["additional_inference_ms"] = round(
             sum(
                 (row["inference_ms"] or 0)
@@ -328,12 +329,29 @@ def public_status(row):
     return row["status"]
 
 
-def summarize_attempts(attempts, rate):
+def summarize_attempts(attempts, rate, models=None):
     ms = sum(row["inference_ms"] or 0 for row in attempts)
     unknown_timing = sum(row["inference_ms"] is None for row in attempts)
     unknown_usage = sum(
         row["input_tokens"] is None or row["output_tokens"] is None for row in attempts
     )
+    estimated_token_cost_usd = None
+    if attempts and models and not unknown_usage:
+        total = 0.0
+        priced = True
+        for row in attempts:
+            model = models.get(row["model"])
+            if (
+                model is None
+                or model.input_usd_per_million is None
+                or model.output_usd_per_million is None
+            ):
+                priced = False
+                break
+            total += (row["input_tokens"] / 1_000_000) * model.input_usd_per_million
+            total += (row["output_tokens"] / 1_000_000) * model.output_usd_per_million
+        if priced:
+            estimated_token_cost_usd = round(total, 8)
     return {
         "attempts": len(attempts),
         "inference_ms": round(ms, 3),
@@ -347,5 +365,6 @@ def summarize_attempts(attempts, rate):
         "modeled_cost_usd": None
         if rate is None or unknown_timing
         else round(ms / 3_600_000 * rate, 8),
+        "estimated_token_cost_usd": estimated_token_cost_usd,
         "complete": not unknown_timing and not unknown_usage,
     }

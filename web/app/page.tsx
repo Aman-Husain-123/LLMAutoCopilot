@@ -56,6 +56,7 @@ type Accounting = {
   output_tokens: number;
   modeled_cost_usd: number | null;
   provider_charge_usd: number | null;
+  estimated_token_cost_usd?: number | null;
   complete: boolean;
 };
 type Stats = {
@@ -181,6 +182,9 @@ function duration(value?: number | null) {
 }
 function count(value?: number) {
   return value == null ? "—" : value.toLocaleString();
+}
+function usd(value?: number | null) {
+  return value == null ? "—" : "$" + value.toFixed(value < 0.01 ? 6 : 4);
 }
 function saveFile(name: string, value: unknown) {
   const url = URL.createObjectURL(
@@ -1541,6 +1545,8 @@ function Audit({ id, close }: { id: string; close: () => void }) {
             <p className="muted">
               {count(detail.accounting.input_tokens)} reported input tokens ·{" "}
               {count(detail.accounting.output_tokens)} reported output tokens
+              {detail.accounting.estimated_token_cost_usd != null &&
+                " · " + usd(detail.accounting.estimated_token_cost_usd) + " est."}
             </p>
             <form className="form review" onSubmit={review}>
               <h3>Review routing</h3>

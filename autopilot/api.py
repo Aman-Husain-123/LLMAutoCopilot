@@ -214,12 +214,12 @@ def create_app(settings=None, provider=None):
                 args,
             ).fetchall()
         versions_used = {item["version"] for item in attempts}
-        rate = (
-            db.policy(versions_used.pop())[1].device_hour_usd
-            if len(versions_used) == 1
-            else None
+        single_policy = (
+            db.policy(next(iter(versions_used)))[1] if len(versions_used) == 1 else None
         )
-        accounting = summarize_attempts(attempts, rate)
+        rate = single_policy.device_hour_usd if single_policy else None
+        model_map = {m.id: m for m in single_policy.models} if single_policy else {}
+        accounting = summarize_attempts(attempts, rate, model_map)
         items = [brief(row) for row in rows]
         verification = Counter(
             item["verification"] for item in items if item["verification"]

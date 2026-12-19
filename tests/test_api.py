@@ -413,3 +413,25 @@ def test_database_backup_preserves_queued_jobs(state, tmp_path):
         restored.detail(response["request_id"])["verification"]["status"] == "pending"
     )
     assert restored.claim("restore-worker")["request_id"] == response["request_id"]
+
+
+def test_estimated_token_cost_accounting(state):
+    client, _, _ = state
+    snapshot = client.get("/v1/routing-config").json()
+    for model in snapshot["config"]["models"]:
+        model["input_usd_per_million"] = 1.0
+        model["output_usd_per_million"] = 4.0
+    assert client.put(
+        "/v1/routing-config",
+        json={"expected_version": 1, "config": snapshot["config"]},
+    ).is_success
+    result = send(client, verification_mode="off").json()
+    detail = client.get(f"/v1/requests/{result['request_id']}").json()
+    expected = round(
+        (detail["accounting"]["input_tokens"] / 1_000_000) * 1.0
+        + (detail["accounting"]["output_tokens"] / 1_000_000) * 4.0,
+        8,
+    )
+    assert detail["accounting"]["estimated_token_cost_usd"] == expected
+    stats = client.get("/v1/stats").json()
+    assert stats["accounting"]["estimated_token_cost_usd"] == expected

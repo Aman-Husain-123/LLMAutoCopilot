@@ -18,6 +18,8 @@ class Model(BaseModel):
     rank: int = Field(ge=1)
     tasks: list[str] = Field(default_factory=lambda: list(TASKS))
     estimated_seconds: float | None = Field(default=None, gt=0)
+    input_usd_per_million: float | None = Field(default=None, ge=0, le=10_000)
+    output_usd_per_million: float | None = Field(default=None, ge=0, le=10_000)
     enabled: bool = True
     reasoning_effort: (
         Literal["none", "low", "medium", "high", "xhigh", "max"] | None
