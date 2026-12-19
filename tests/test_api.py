@@ -518,3 +518,44 @@ def test_optional_api_key_auth(tmp_path):
             ).status_code
             == 200
         )
+
+
+def test_parallel_slots_with_max_concurrency(tmp_path):
+    entered = 0
+    both_entered = asyncio.Event()
+
+    class ConcurrentProvider(FakeProvider):
+        async def send_request(self, model, messages, max_tokens, seconds, schema=None):
+            nonlocal entered
+            entered += 1
+            if entered >= 2:
+                both_entered.set()
+            await asyncio.wait_for(both_entered.wait(), timeout=2)
+            return await super().send_request(
+                model, messages, max_tokens, seconds, schema
+            )
+
+    settings = Settings(
+        db=tmp_path / "parallel.db",
+        classifier=tmp_path / "missing",
+        max_concurrency=2,
+        max_queue=4,
+    )
+    app = create_app(settings, ConcurrentProvider())
+
+    async def run():
+        async with app.router.lifespan_context(app):
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(
+                transport=transport, base_url="http://fixture"
+            ) as client:
+                req = PROMPT | {"verification_mode": "off"}
+                first, second = await asyncio.gather(
+                    client.post("/v1/completions", json=req),
+                    client.post("/v1/completions", json=req),
+                )
+                assert first.status_code == 200
+                assert second.status_code == 200
+                assert entered == 2
+
+    asyncio.run(run())

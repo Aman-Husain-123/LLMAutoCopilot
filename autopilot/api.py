@@ -101,7 +101,7 @@ def create_app(settings=None, provider=None):
     @app.get("/health/ready")
     async def ready(request: Request):
         _, policy = db.policy()
-        installed = await request.app.state.service.installed()
+        installed = await request.app.state.service.installed(force=True)
         missing = [m.id for m in policy.models if m.enabled and m.id not in installed]
         return JSONResponse(
             {"status": "degraded" if missing else "ok", "missing": missing},
