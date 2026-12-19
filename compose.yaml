@@ -1,0 +1,56 @@
+x-backend: &backend
+  build: .
+  environment:
+    OLLAMA_BASE_URL: http://ollama:11434
+    DATABASE_PATH: /app/data/autopilot.db
+    STORE_CONTENT: ${STORE_CONTENT:-false}
+  volumes:
+    - state:/app/data
+    - ./reports:/app/reports:ro
+  depends_on:
+    model-init:
+      condition: service_completed_successfully
+
+services:
+  ollama:
+    image: ollama/ollama:0.40.6
+    volumes:
+      - model-data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+  model-init:
+    image: ollama/ollama:0.40.6
+    entrypoint: ["/bin/sh", "-ec"]
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    command: ["ollama pull qwen3:0.6b && ollama pull qwen3:1.7b && ollama pull qwen3:4b"]
+    depends_on:
+      ollama:
+        condition: service_healthy
+  api:
+    <<: *backend
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=6)"]
+      interval: 5s
+      timeout: 8s
+      retries: 20
+  worker:
+    <<: *backend
+    command: ["python", "-m", "autopilot.worker"]
+  web:
+    build: ./web
+    environment:
+      API_BASE_URL: http://api:8000
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+volumes:
+  state:
+  model-data:

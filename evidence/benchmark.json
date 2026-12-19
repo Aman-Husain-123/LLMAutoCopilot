@@ -1,0 +1,194 @@
+{
+  "count": 50,
+  "paired_count": 50,
+  "reference_model": "qwen3:4b",
+  "reduction_pct": 27.842549359814374,
+  "quality_gap_pp": -6.0,
+  "paired_intervals": {
+    "inference_reduction_pct": [
+      0.7060460749366271,
+      62.91058251564387
+    ],
+    "quality_gap_pp": [
+      -18.0,
+      0
+    ]
+  },
+  "policies": [
+    {
+      "name": "Always reference",
+      "seconds": 157.031486,
+      "pass_rate": 0.58,
+      "errors": 0,
+      "p95_ms": 6095.897028000081,
+      "verification": {
+        "skipped": 48,
+        "not_applicable": 2
+      },
+      "unknown_timing": 0,
+      "by_task": {
+        "classification": {
+          "count": 15,
+          "pass_rate": 1
+        },
+        "extraction": {
+          "count": 15,
+          "pass_rate": 0.9333333333333333
+        },
+        "qa": {
+          "count": 10,
+          "pass_rate": 0
+        },
+        "reasoning": {
+          "count": 10,
+          "pass_rate": 0
+        }
+      }
+    },
+    {
+      "name": "Static routing",
+      "seconds": 82.72016599999999,
+      "pass_rate": 0.56,
+      "errors": 0,
+      "p95_ms": 4978.201603000116,
+      "verification": {
+        "skipped": 42,
+        "passed": 3,
+        "failed": 5
+      },
+      "unknown_timing": 0,
+      "by_task": {
+        "classification": {
+          "count": 15,
+          "pass_rate": 0.8
+        },
+        "extraction": {
+          "count": 15,
+          "pass_rate": 0.4
+        },
+        "qa": {
+          "count": 10,
+          "pass_rate": 1
+        },
+        "reasoning": {
+          "count": 10,
+          "pass_rate": 0
+        }
+      }
+    },
+    {
+      "name": "ML routing",
+      "seconds": 113.309917,
+      "pass_rate": 0.52,
+      "errors": 0,
+      "p95_ms": 5943.459184999938,
+      "verification": {
+        "skipped": 47,
+        "passed": 2,
+        "failed": 1
+      },
+      "unknown_timing": 0,
+      "by_task": {
+        "classification": {
+          "count": 15,
+          "pass_rate": 0.8
+        },
+        "extraction": {
+          "count": 15,
+          "pass_rate": 0.9333333333333333
+        },
+        "qa": {
+          "count": 10,
+          "pass_rate": 0
+        },
+        "reasoning": {
+          "count": 10,
+          "pass_rate": 0
+        }
+      }
+    }
+  ],
+  "manifest": {
+    "runtime": "0.40.6",
+    "hardware": "Linux-5.15.0-1019-aws-x86_64-with-glibc2.35",
+    "model_digests": {
+      "qwen3:0.6b": "7df6b6e09427a769808717c0a93cadc4ae99ed4eb8bf5ca557c90846becea435",
+      "qwen3:1.7b": "8f68893c685c3ddff2aa3fffce2aa60a30bb2da65ca488b61fff134a4d1730e7",
+      "qwen3:4b": "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7"
+    },
+    "classifier_artifact_sha256": "7ab2c287be6f3772177023981539e455c011521314011ebdec5bbbb61631cfbd",
+    "dataset_sha256": "7ac5c2c2e9aee6d3c879a6daa317bcd660587c1d11d410766d53330b877508c8",
+    "policy": {
+      "reference_model": "qwen3:4b",
+      "models": [
+        {
+          "id": "qwen3:0.6b",
+          "context": 4096,
+          "rank": 1,
+          "tasks": [
+            "extraction",
+            "classification",
+            "qa",
+            "summarization",
+            "reasoning",
+            "creative"
+          ],
+          "estimated_seconds": null,
+          "enabled": true
+        },
+        {
+          "id": "qwen3:1.7b",
+          "context": 4096,
+          "rank": 2,
+          "tasks": [
+            "extraction",
+            "classification",
+            "qa",
+            "summarization",
+            "reasoning",
+            "creative"
+          ],
+          "estimated_seconds": null,
+          "enabled": true
+        },
+        {
+          "id": "qwen3:4b",
+          "context": 4096,
+          "rank": 3,
+          "tasks": [
+            "extraction",
+            "classification",
+            "qa",
+            "summarization",
+            "reasoning",
+            "creative"
+          ],
+          "estimated_seconds": null,
+          "enabled": true
+        }
+      ],
+      "routes": {
+        "simple": [
+          "qwen3:0.6b",
+          "qwen3:1.7b",
+          "qwen3:4b"
+        ],
+        "moderate": [
+          "qwen3:1.7b",
+          "qwen3:4b"
+        ],
+        "complex": [
+          "qwen3:4b"
+        ]
+      },
+      "minimum_confidence": 0.65,
+      "sample_rate": 0.1,
+      "judge_threshold": 4,
+      "device_hour_usd": null
+    },
+    "started_with": "warm",
+    "output_tokens": 64,
+    "generated_at": "2026-12-19T11:33:05.025057+00:00",
+    "scope": "Synthetic grouped pilot with deterministic exact scoring. Excludes summarization and creative quality."
+  }
+}

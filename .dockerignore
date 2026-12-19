@@ -1,0 +1,10 @@
+**
+!requirements.txt
+!autopilot/
+!autopilot/*.py
+!config/
+!config/*.yaml
+!scripts/
+!scripts/*.py
+!evidence/
+!evidence/benchmark.json

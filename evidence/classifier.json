@@ -1,0 +1,105 @@
+{
+  "version": "8e446262dc51",
+  "tiers": [
+    "simple",
+    "moderate",
+    "complex"
+  ],
+  "samples": 300,
+  "splits": {
+    "train": 180,
+    "test": 60,
+    "validation": 60
+  },
+  "group_splits": {
+    "simple-6": "train",
+    "simple-9": "train",
+    "simple-3": "train",
+    "simple-0": "train",
+    "simple-2": "train",
+    "simple-1": "train",
+    "simple-8": "validation",
+    "simple-7": "validation",
+    "simple-4": "test",
+    "simple-5": "test",
+    "moderate-4": "train",
+    "moderate-6": "train",
+    "moderate-5": "train",
+    "moderate-0": "train",
+    "moderate-9": "train",
+    "moderate-8": "train",
+    "moderate-2": "validation",
+    "moderate-7": "validation",
+    "moderate-1": "test",
+    "moderate-3": "test",
+    "complex-3": "train",
+    "complex-8": "train",
+    "complex-7": "train",
+    "complex-6": "train",
+    "complex-2": "train",
+    "complex-9": "train",
+    "complex-5": "validation",
+    "complex-1": "validation",
+    "complex-4": "test",
+    "complex-0": "test"
+  },
+  "metrics": {
+    "validation": {
+      "count": 60,
+      "accuracy": 0.8333333333333334,
+      "macro_f1": 0.8222222222222223,
+      "confusion_matrix": [
+        [
+          20,
+          0,
+          0
+        ],
+        [
+          0,
+          20,
+          0
+        ],
+        [
+          0,
+          10,
+          10
+        ]
+      ],
+      "per_tier_recall": {
+        "simple": 1.0,
+        "moderate": 1.0,
+        "complex": 0.5
+      },
+      "under_routing_rate": 0.16666666666666666
+    },
+    "test": {
+      "count": 60,
+      "accuracy": 0.8333333333333334,
+      "macro_f1": 0.8222222222222223,
+      "confusion_matrix": [
+        [
+          20,
+          0,
+          0
+        ],
+        [
+          0,
+          20,
+          0
+        ],
+        [
+          0,
+          10,
+          10
+        ]
+      ],
+      "per_tier_recall": {
+        "simple": 1.0,
+        "moderate": 1.0,
+        "complex": 0.5
+      },
+      "under_routing_rate": 0.16666666666666666
+    }
+  },
+  "source": "authored synthetic grouped template corpus"
+}

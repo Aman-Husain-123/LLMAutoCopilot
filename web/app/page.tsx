@@ -1,0 +1,1501 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import {
+  Activity,
+  ArrowDownToLine,
+  ArrowRight,
+  ArrowUpRight,
+  ChartNoAxesColumnIncreasing,
+  ChevronRight,
+  CircleHelp,
+  Clock3,
+  Database,
+  FlaskConical,
+  Gauge,
+  GitFork,
+  Layers3,
+  LayoutDashboard,
+  ListFilter,
+  Menu,
+  Moon,
+  RefreshCw,
+  ScanLine,
+  SlidersHorizontal,
+  Sun,
+  Terminal,
+  X,
+  Zap,
+} from "lucide-react";
+
+const tasks = [
+  "extraction",
+  "classification",
+  "qa",
+  "summarization",
+  "reasoning",
+  "creative",
+];
+const nav = [
+  { name: "Overview", icon: LayoutDashboard },
+  { name: "Playground", icon: Terminal },
+  { name: "Request log", icon: ListFilter },
+  { name: "Models", icon: Layers3 },
+  { name: "Routing policy", icon: SlidersHorizontal },
+  { name: "Benchmarks", icon: FlaskConical },
+] as const;
+type View = (typeof nav)[number]["name"];
+type Accounting = {
+  attempts: number;
+  inference_ms: number;
+  unknown_usage: number;
+  unknown_timing: number;
+  input_tokens: number;
+  output_tokens: number;
+  modeled_cost_usd: number | null;
+  provider_charge_usd: number | null;
+  complete: boolean;
+};
+type Stats = {
+  total: number;
+  successful: number;
+  errors: number;
+  accounting: Accounting;
+  models: Record<string, number>;
+  tiers: Record<string, number>;
+  verification: Record<string, number>;
+  quality_by_mode: Record<string, Record<string, number>>;
+  evaluated: number;
+  pass_rate: number | null;
+  coverage: number | null;
+  fallbacks: number;
+  corrections: number;
+  background_failures: number;
+  p50_ms: number | null;
+  p95_ms: number | null;
+};
+type RequestRow = {
+  request_id: string;
+  task_type: string;
+  created_at: number;
+  status: string;
+  model: string | null;
+  tier: string | null;
+  latency_ms: number | null;
+  verification: string | null;
+  version: number;
+};
+type RegistryModel = {
+  id: string;
+  rank: number;
+  context: number;
+  enabled: boolean;
+  tasks: string[];
+  estimated_seconds: number | null;
+  installed?: boolean;
+  reference?: boolean;
+  digest?: string | null;
+};
+type Policy = {
+  reference_model: string;
+  models: RegistryModel[];
+  routes: Record<string, string[]>;
+  minimum_confidence: number;
+  sample_rate: number;
+  judge_threshold: number;
+  device_hour_usd: number | null;
+};
+type Config = { version: number; config: Policy; store_content: boolean };
+type Completion = {
+  request_id: string;
+  answer_id: string;
+  content: string;
+  model: { id: string; digest?: string };
+  routing: {
+    tier: string;
+    effective_tier: string;
+    classifier_version: string;
+    confidence: number | null;
+    policy_version: number;
+    reasons: string[];
+    fallback_used: boolean;
+  };
+  verification: { status: string; reason?: string };
+  latency_ms: number;
+};
+type Detail = {
+  request_id: string;
+  verification: Completion["verification"] | null;
+  response: Partial<Completion>;
+  correction: string | null;
+  accounting: Accounting;
+  attempts: {
+    id: string;
+    model: string;
+    purpose: string;
+    status: string;
+    inference_ms: number | null;
+  }[];
+};
+type Benchmark = {
+  count: number;
+  paired_count: number;
+  reference_model: string;
+  reduction_pct: number | null;
+  quality_gap_pp: number | null;
+  policies: {
+    name: string;
+    seconds: number;
+    pass_rate: number;
+    errors: number;
+    p95_ms: number;
+  }[];
+  manifest: Record<string, unknown>;
+};
+
+async function api<T>(path: string, options?: RequestInit): Promise<T> {
+  const response = await fetch("/api/v1/" + path, {
+    ...options,
+    cache: "no-store",
+  });
+  const data = await response.json();
+  if (!response.ok)
+    throw new Error(data.error?.message || "The request failed.");
+  return data;
+}
+
+function pretty(value: string) {
+  return value.replaceAll("_", " ");
+}
+function pct(value?: number | null) {
+  return value == null ? "—" : (100 * value).toFixed(1) + "%";
+}
+function duration(value?: number | null) {
+  return value == null
+    ? "—"
+    : value >= 1000
+      ? (value / 1000).toFixed(2) + " s"
+      : Math.round(value) + " ms";
+}
+function count(value?: number) {
+  return value == null ? "—" : value.toLocaleString();
+}
+function saveFile(name: string, value: unknown) {
+  const url = URL.createObjectURL(
+    new Blob([JSON.stringify(value, null, 2)], { type: "application/json" }),
+  );
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function Badge({ value }: { value?: string | null }) {
+  return (
+    <span className={"badge " + (value || "neutral")}>
+      <i />
+      {value ? pretty(value) : "—"}
+    </span>
+  );
+}
+function Heading({
+  label,
+  description,
+  children,
+}: {
+  label: string;
+  description: string;
+  children?: React.ReactNode;
+}) {
+  return (
+    <div className="heading">
+      <div>
+        <h1>{label}</h1>
+        <p>{description}</p>
+      </div>
+      {children && <div className="actions">{children}</div>}
+    </div>
+  );
+}
+function Bars({
+  values,
+  total,
+  empty,
+}: {
+  values: Record<string, number>;
+  total: number;
+  empty: string;
+}) {
+  const items = Object.entries(values).sort((a, b) => b[1] - a[1]);
+  if (!items.length)
+    return (
+      <div className="empty chart-empty">
+        <Activity size={22} />
+        <span>{empty}</span>
+      </div>
+    );
+  return (
+    <div className="bars">
+      {items.map(([key, value], index) => (
+        <div key={key} className="bar">
+          <div>
+            <span>{pretty(key)}</span>
+            <strong>{value.toLocaleString()}</strong>
+          </div>
+          <div className="track">
+            <div
+              className={"fill tone" + (index % 4)}
+              style={{ width: (100 * value) / Math.max(1, total) + "%" }}
+            />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+function RequestTable({
+  rows,
+  select,
+}: {
+  rows: RequestRow[];
+  select: (id: string) => void;
+}) {
+  return rows.length ? (
+    <div className="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Request</th>
+            <th>Task</th>
+            <th>Model</th>
+            <th>Tier</th>
+            <th>Verification</th>
+            <th>Latency</th>
+            <th>Time</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.request_id}>
+              <td>
+                <button
+                  className="text-link mono"
+                  onClick={() => select(row.request_id)}
+                >
+                  {row.request_id.slice(0, 8)} <ArrowUpRight size={12} />
+                </button>
+                <small>{pretty(row.status)}</small>
+              </td>
+              <td>{row.task_type}</td>
+              <td className="mono">{row.model ?? "—"}</td>
+              <td>{row.tier ?? "—"}</td>
+              <td>
+                <Badge value={row.verification} />
+              </td>
+              <td>{duration(row.latency_ms)}</td>
+              <td>
+                {new Date(row.created_at * 1000).toLocaleTimeString([], {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  ) : (
+    <div className="empty">
+      <ScanLine size={22} />
+      <span>No requests in this view.</span>
+    </div>
+  );
+}
+
+export default function Page() {
+  const [view, setView] = useState<View>("Overview");
+  const [stats, setStats] = useState<Stats>();
+  const [rows, setRows] = useState<RequestRow[]>([]);
+  const [registry, setRegistry] = useState<{
+    provider: string;
+    online: boolean;
+    models: RegistryModel[];
+  }>();
+  const [config, setConfig] = useState<Config>();
+  const [report, setReport] = useState<Benchmark | null>(null);
+  const [benchmarkPolicy, setBenchmarkPolicy] = useState("Static routing");
+  const [error, setError] = useState("");
+  const [detailId, setDetailId] = useState("");
+  const [taskFilter, setTaskFilter] = useState("");
+  const [qualityMode, setQualityMode] = useState("all");
+  const [period, setPeriod] = useState("all");
+  const [modelFilter, setModelFilter] = useState("");
+  const [modeFilter, setModeFilter] = useState("");
+  const [versionFilter, setVersionFilter] = useState("");
+  const [menu, setMenu] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [theme, setTheme] = useState<"light" | "dark">("light");
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    const current = document.documentElement.dataset.theme;
+    setTheme(current === "dark" ? "dark" : "light");
+    setMounted(true);
+  }, []);
+
+  const toggleTheme = () => {
+    const next = theme === "dark" ? "light" : "dark";
+    setTheme(next);
+    document.documentElement.dataset.theme = next;
+    try {
+      localStorage.setItem("autopilot-theme", next);
+    } catch {
+      // Ignore storage errors (e.g. private browsing restrictions).
+    }
+  };
+
+  const refresh = useCallback(async () => {
+    const filter = new URLSearchParams();
+    if (view === "Request log") {
+      if (taskFilter) filter.set("task", taskFilter);
+      if (modelFilter) filter.set("model", modelFilter);
+      if (modeFilter) filter.set("mode", modeFilter);
+      if (versionFilter) filter.set("version", versionFilter);
+    }
+    if (period !== "all")
+      filter.set(
+        "start",
+        new Date(Date.now() - Number(period) * 3600000).toISOString(),
+      );
+    const results = await Promise.allSettled([
+      api<Stats>("stats?" + filter),
+      api<{ requests: RequestRow[] }>("requests?limit=80&" + filter),
+      api<{ provider: string; online: boolean; models: RegistryModel[] }>("models"),
+      api<Config>("routing-config"),
+      api<{ report: Benchmark | null }>("benchmark"),
+    ] as const);
+    const [metric, list, models, policy, bench] = results;
+    if (metric.status === "fulfilled") setStats(metric.value);
+    if (list.status === "fulfilled") setRows(list.value.requests);
+    if (models.status === "fulfilled") setRegistry(models.value);
+    if (policy.status === "fulfilled") setConfig(policy.value);
+    if (bench.status === "fulfilled") setReport(bench.value.report);
+    const failed = results.find((result) => result.status === "rejected");
+    setError(failed?.reason?.message ?? "");
+    setLoading(false);
+  }, [taskFilter, period, modelFilter, modeFilter, versionFilter, view]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+  const navigate = (target: View) => {
+    setView(target);
+    setMenu(false);
+  };
+  const baseline = report?.policies.find(
+    (item) => item.name === "Always reference",
+  );
+  const testedPolicy = report?.policies.find(
+    (item) => item.name === benchmarkPolicy,
+  );
+  const reduction =
+    baseline?.seconds && testedPolicy
+      ? (100 * (baseline.seconds - testedPolicy.seconds)) / baseline.seconds
+      : null;
+  const passGap =
+    baseline && testedPolicy
+      ? 100 * (testedPolicy.pass_rate - baseline.pass_rate)
+      : null;
+  const filteredRows = rows;
+  const qualityCounts =
+    qualityMode === "all"
+      ? (stats?.verification ?? {})
+      : (stats?.quality_by_mode?.[qualityMode] ?? {});
+  const qualityTotal = Object.values(qualityCounts).reduce(
+    (total, value) => total + value,
+    0,
+  );
+  const ready = registry?.models.filter(
+    (model) => model.enabled && model.installed,
+  ).length;
+  const policy = config?.version;
+  return (
+    <div className="shell">
+      <aside className={menu ? "sidebar opened" : "sidebar"}>
+        <div className="brand">
+          <div className="brand-mark">
+            <Zap size={21} fill="currentColor" />
+          </div>
+          <div>
+            Autopilot<span>LLM ROUTING</span>
+          </div>
+        </div>
+        <nav aria-label="Workspace">
+          <div className="nav-label">WORKSPACE</div>
+          {nav.map(({ name, icon: Icon }) => (
+            <button
+              key={name}
+              aria-current={view === name ? "page" : undefined}
+              className={view === name ? "active" : ""}
+              onClick={() => navigate(name)}
+            >
+              <Icon size={17} />
+              {name}
+              {view === name && (
+                <ChevronRight size={14} className="nav-caret" />
+              )}
+            </button>
+          ))}
+        </nav>
+        <div className="sidebar-bottom">
+          <div className="local-box">
+            <div>
+              <Database size={15} /> Local workspace
+            </div>
+            <span>
+              <i className={registry?.online ? "online" : ""} />
+              {registry?.provider === "openai" ? "OpenAI" : "Ollama"}{" "}
+              {registry?.online ? "connected" : "unavailable"}
+            </span>
+          </div>
+          <a href="http://127.0.0.1:8000/docs" target="_blank" rel="noreferrer">
+            <CircleHelp size={16} /> API documentation{" "}
+            <ArrowUpRight size={13} />
+          </a>
+        </div>
+      </aside>
+      <div className="body">
+        <header className="topbar">
+          <div className="crumb">
+            <button
+              className="icon mobile"
+              aria-label="Toggle menu"
+              onClick={() => setMenu(!menu)}
+            >
+              <Menu size={20} />
+            </button>
+            <span>Workspace</span>
+            <ChevronRight size={14} />
+            <strong>{view}</strong>
+          </div>
+          <div className="top-meta">
+            <span>
+              <i /> Local mode
+            </span>
+            <span className="policy">Policy v{policy ?? "—"}</span>
+            <button
+              type="button"
+              className="theme-toggle"
+              onClick={toggleTheme}
+              aria-label={
+                mounted
+                  ? theme === "dark"
+                    ? "Switch to light theme"
+                    : "Switch to dark theme"
+                  : "Toggle theme"
+              }
+              title={
+                mounted
+                  ? theme === "dark"
+                    ? "Light mode"
+                    : "Dark mode"
+                  : "Toggle theme"
+              }
+            >
+              {mounted && theme === "dark" ? (
+                <Sun size={15} />
+              ) : (
+                <Moon size={15} />
+              )}
+              <span className="theme-label">
+                {mounted && theme === "dark" ? "Light" : "Dark"}
+              </span>
+            </button>
+          </div>
+        </header>
+        <main>
+          {error && (
+            <div className="notice error" role="alert">
+              {error}{" "}
+              <button className="text-link" onClick={() => void refresh()}>
+                Retry
+              </button>
+            </div>
+          )}
+          {loading && (
+            <div className="notice" role="status">
+              Connecting to the routing API…
+            </div>
+          )}
+          {view === "Overview" && (
+            <>
+              <Heading
+                label="Routing overview"
+                description="Track inference, model selection, and response quality."
+              >
+                <select
+                  aria-label="Time range"
+                  value={period}
+                  onChange={(e) => setPeriod(e.target.value)}
+                >
+                  <option value="all">All time</option>
+                  <option value="24">Last 24 hours</option>
+                  <option value="168">Last 7 days</option>
+                </select>
+                <button
+                  className="primary"
+                  onClick={() => navigate("Playground")}
+                >
+                  <Zap size={15} /> New request
+                </button>
+              </Heading>
+              <div className="metric-grid">
+                {[
+                  {
+                    name: "Total requests",
+                    value: count(stats?.total),
+                    hint: count(stats?.successful) + " completed",
+                    icon: Activity,
+                  },
+                  {
+                    name: "Inference time",
+                    value: duration(stats?.accounting.inference_ms),
+                    hint: count(stats?.accounting.attempts) + " model calls",
+                    icon: Clock3,
+                  },
+                  {
+                    name: "Verification pass rate",
+                    value: pct(stats?.pass_rate),
+                    hint: count(stats?.evaluated) + " evaluated responses",
+                    icon: ScanLine,
+                  },
+                  {
+                    name: "p95 latency",
+                    value: duration(stats?.p95_ms),
+                    hint: duration(stats?.p50_ms) + " median latency",
+                    icon: Gauge,
+                  },
+                ].map(({ name, value, hint, icon: Icon }) => (
+                  <article className="card metric" key={name}>
+                    <div>
+                      <span>{name}</span>
+                      <Icon size={17} />
+                    </div>
+                    <strong>{value}</strong>
+                    <small>{hint}</small>
+                  </article>
+                ))}
+              </div>
+              <div className="chart-grid">
+                <section className="card panel">
+                  <div className="panel-heading">
+                    <div>
+                      <h2>Model distribution</h2>
+                      <p>Models that served completed requests</p>
+                    </div>
+                    <GitFork size={19} />
+                  </div>
+                  <Bars
+                    values={stats?.models ?? {}}
+                    total={stats?.successful ?? 0}
+                    empty="Run a request to see model distribution."
+                  />
+                </section>
+                <section className="card panel">
+                  <div className="panel-heading">
+                    <div>
+                      <h2>Quality checks</h2>
+                      <p>
+                        {qualityMode === "all"
+                          ? pct(stats?.coverage) + " verification coverage"
+                          : count(qualityTotal) + " requests in this mode"}
+                      </p>
+                    </div>
+                    <select
+                      aria-label="Quality cohort"
+                      value={qualityMode}
+                      onChange={(event) => setQualityMode(event.target.value)}
+                    >
+                      <option value="all">All modes</option>
+                      <option value="strict">Strict</option>
+                      <option value="background">Background</option>
+                    </select>
+                  </div>
+                  <Bars
+                    values={qualityCounts}
+                    total={qualityTotal}
+                    empty="Verification results will appear here."
+                  />
+                </section>
+              </div>
+              {report && (
+                <section className="card panel benchmark-strip">
+                  <div>
+                    <h2>{benchmarkPolicy} benchmark</h2>
+                    <p>
+                      {report.count} held-out prompts against{" "}
+                      {report.reference_model}
+                    </p>
+                  </div>
+                  <div>
+                    <strong>
+                      {reduction == null ? "—" : reduction.toFixed(1) + "%"}
+                    </strong>
+                    <small>Inference time reduction</small>
+                  </div>
+                  <div>
+                    <strong>
+                      {passGap == null ? "—" : passGap.toFixed(1) + " pp"}
+                    </strong>
+                    <small>Exact pass rate gap</small>
+                  </div>
+                  <button
+                    className="secondary"
+                    onClick={() => navigate("Benchmarks")}
+                  >
+                    View results <ArrowRight size={14} />
+                  </button>
+                </section>
+              )}
+              <section className="card table-card">
+                <div className="panel-heading">
+                  <div>
+                    <h2>Recent requests</h2>
+                    <p>
+                      Inspect decisions, model calls, and verification results
+                    </p>
+                  </div>
+                  <button
+                    className="secondary"
+                    onClick={() => navigate("Request log")}
+                  >
+                    View log <ArrowRight size={14} />
+                  </button>
+                </div>
+                <RequestTable
+                  rows={filteredRows.slice(0, 6)}
+                  select={setDetailId}
+                />
+              </section>
+              <div className="footnote">
+                <i className={registry?.online ? "online" : ""} /> {ready ?? 0}{" "}
+                models ready <span>·</span> {stats?.fallbacks ?? 0} fallbacks{" "}
+                <span>·</span> {stats?.corrections ?? 0} strict corrections{" "}
+                <span>·</span> {stats?.background_failures ?? 0} background
+                failures
+                <button className="text-link" onClick={() => void refresh()}>
+                  <RefreshCw size={13} /> Refresh
+                </button>
+              </div>
+            </>
+          )}
+          {view === "Playground" && (
+            <Playground
+              config={config}
+              select={setDetailId}
+              refresh={refresh}
+            />
+          )}
+          {view === "Request log" && (
+            <>
+              <Heading
+                label="Request log"
+                description="Inspect routing decisions and every inference attempt."
+              >
+                <button
+                  className="secondary"
+                  onClick={() => saveFile("autopilot-audit.json", filteredRows)}
+                >
+                  <ArrowDownToLine size={15} /> Export JSON
+                </button>
+              </Heading>
+              <div className="filter-row">
+                <select
+                  aria-label="Task filter"
+                  value={taskFilter}
+                  onChange={(e) => setTaskFilter(e.target.value)}
+                >
+                  <option value="">All tasks</option>
+                  {tasks.map((task) => (
+                    <option key={task}>{task}</option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Model filter"
+                  value={modelFilter}
+                  onChange={(e) => setModelFilter(e.target.value)}
+                >
+                  <option value="">All models</option>
+                  {registry?.models.map((m) => (
+                    <option key={m.id}>{m.id}</option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Verification mode filter"
+                  value={modeFilter}
+                  onChange={(e) => setModeFilter(e.target.value)}
+                >
+                  <option value="">All modes</option>
+                  {["strict", "background", "off"].map((mode) => (
+                    <option key={mode}>{mode}</option>
+                  ))}
+                </select>
+                <input
+                  aria-label="Policy version filter"
+                  type="number"
+                  min={1}
+                  placeholder="Policy version"
+                  value={versionFilter}
+                  onChange={(e) => setVersionFilter(e.target.value)}
+                />
+                <button className="secondary" onClick={() => void refresh()}>
+                  <RefreshCw size={15} /> Refresh
+                </button>
+              </div>
+              <section className="card table-card">
+                <RequestTable rows={filteredRows} select={setDetailId} />
+              </section>
+            </>
+          )}
+          {view === "Models" && (
+            <>
+              <Heading
+                label="Model registry"
+                description="Inspect model availability, context limits, and the active reference model."
+              >
+                <button className="secondary" onClick={() => void refresh()}>
+                  <RefreshCw size={15} /> Refresh
+                </button>
+              </Heading>
+              <div className="model-grid">
+                {registry?.models.map((model) => (
+                  <article className="card model-card" key={model.id}>
+                    <div className="model-top">
+                      <Layers3 size={24} />
+                      <Badge
+                        value={
+                          !model.enabled
+                            ? "disabled"
+                            : model.installed
+                              ? "ready"
+                              : "missing"
+                        }
+                      />
+                    </div>
+                    <h2>{model.id}</h2>
+                    <p>
+                      {model.reference
+                        ? "Quality reference"
+                        : "Routing candidate"}
+                    </p>
+                    <dl>
+                      <div>
+                        <dt>Context budget</dt>
+                        <dd>{model.context.toLocaleString()} tokens</dd>
+                      </div>
+                      <div>
+                        <dt>Priority rank</dt>
+                        <dd>{model.rank}</dd>
+                      </div>
+                      <div>
+                        <dt>Measured estimate</dt>
+                        <dd>
+                          {model.estimated_seconds == null
+                            ? "—"
+                            : model.estimated_seconds.toFixed(2) + " s"}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Digest</dt>
+                        <dd className="mono">
+                          {model.digest?.slice(0, 12) ?? "—"}
+                        </dd>
+                      </div>
+                    </dl>
+                    <div className="chips">
+                      {model.tasks.map((task) => (
+                        <span key={task}>{task}</span>
+                      ))}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </>
+          )}
+          {view === "Routing policy" && config && (
+            <PolicyEditor
+              key={config.version}
+              config={config}
+              saved={(next) => {
+                setConfig(next);
+                void refresh();
+              }}
+              reload={refresh}
+            />
+          )}
+          {view === "Benchmarks" && (
+            <>
+              <Heading
+                label="Benchmarks"
+                description="Compare the measured routing policy against an always-reference run."
+              >
+                {report && (
+                  <>
+                    <select
+                      aria-label="Benchmark policy"
+                      value={benchmarkPolicy}
+                      onChange={(event) =>
+                        setBenchmarkPolicy(event.target.value)
+                      }
+                    >
+                      <option>Static routing</option>
+                      <option>ML routing</option>
+                    </select>
+                    <button
+                      className="secondary"
+                      onClick={() =>
+                        saveFile("autopilot-benchmark.json", report)
+                      }
+                    >
+                      <ArrowDownToLine size={15} /> Export report
+                    </button>
+                  </>
+                )}
+              </Heading>
+              {report ? (
+                <>
+                  <div className="metric-grid">
+                    {[
+                      ["Prompts", count(report.count)],
+                      ["Paired results", count(report.paired_count)],
+                      [
+                        "Inference time reduction",
+                        reduction == null ? "—" : reduction.toFixed(1) + "%",
+                      ],
+                      [
+                        "Exact pass rate gap",
+                        passGap == null ? "—" : passGap.toFixed(1) + " pp",
+                      ],
+                    ].map(([label, value]) => (
+                      <article className="card metric" key={label}>
+                        <div>
+                          <span>{label}</span>
+                          <ChartNoAxesColumnIncreasing size={16} />
+                        </div>
+                        <strong>{value}</strong>
+                      </article>
+                    ))}
+                  </div>
+                  <section className="card table-card">
+                    <div className="panel-heading">
+                      <div>
+                        <h2>Policy comparison</h2>
+                        <p>Reference {report.reference_model}</p>
+                      </div>
+                    </div>
+                    <div className="table-scroll">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>Policy</th>
+                            <th>Inference time</th>
+                            <th>Pass rate</th>
+                            <th>Errors</th>
+                            <th>p95</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {report.policies.map((item) => (
+                            <tr key={item.name}>
+                              <td>{item.name}</td>
+                              <td>{duration(item.seconds * 1000)}</td>
+                              <td>{pct(item.pass_rate)}</td>
+                              <td>{item.errors}</td>
+                              <td>{duration(item.p95_ms)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </section>
+                </>
+              ) : (
+                <section className="card empty">
+                  <FlaskConical size={25} />
+                  No benchmark report has been generated.
+                </section>
+              )}
+              {stats && (
+                <section className="card panel accounting">
+                  <div className="panel-heading">
+                    <div>
+                      <h2>Live accounting</h2>
+                      <p>
+                        {stats.accounting.complete
+                          ? "Accounting complete"
+                          : "Accounting is incomplete"}
+                      </p>
+                    </div>
+                  </div>
+                  <dl>
+                    <div>
+                      <dt>Provider charges</dt>
+                      <dd>
+                        {stats.accounting.provider_charge_usd == null
+                          ? "Not calculated"
+                          : "$" + stats.accounting.provider_charge_usd.toFixed(2)}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Modeled local cost</dt>
+                      <dd>
+                        {stats.accounting.modeled_cost_usd == null
+                          ? "—"
+                          : "$" + stats.accounting.modeled_cost_usd.toFixed(5)}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Calls with unknown usage</dt>
+                      <dd>{stats.accounting.unknown_usage}</dd>
+                    </div>
+                  </dl>
+                </section>
+              )}
+            </>
+          )}
+        </main>
+      </div>
+      {detailId && <Audit id={detailId} close={() => setDetailId("")} />}
+    </div>
+  );
+}
+
+const examples: Record<string, { prompt: string; options?: string }> = {
+  extraction: {
+    prompt:
+      "Extract the city and travel date from this note: Maya arrives in Lisbon on May 17.",
+    options: "city, date",
+  },
+  classification: {
+    prompt:
+      "Classify this support ticket: I was charged twice for the same subscription.",
+    options: "billing, technical, account",
+  },
+  qa: {
+    prompt:
+      "Source: The community library closes at 6 p.m. on weekdays. What time does it close on Tuesday?",
+  },
+  summarization: {
+    prompt:
+      "Summarize in one sentence: The library is extending its weekend hours in July. It will open at 9 a.m. and close at 7 p.m. The change is intended to help students prepare for summer exams.",
+  },
+  reasoning: {
+    prompt:
+      "A store discounts a $120 item by 25%, then applies an 8% sales tax. Calculate the final price and show the two steps.",
+  },
+  creative: {
+    prompt:
+      "Write a four-line poem about the first morning in a new city. Include the words lantern and rain.",
+  },
+};
+
+function Playground({
+  config,
+  select,
+  refresh,
+}: {
+  config?: Config;
+  select: (id: string) => void;
+  refresh: () => Promise<void>;
+}) {
+  const [task, setTask] = useState("extraction");
+  const [prompt, setPrompt] = useState(examples.extraction.prompt);
+  const [options, setOptions] = useState(examples.extraction.options || "");
+  const [mode, setMode] = useState("strict");
+  const [tokens, setTokens] = useState(128);
+  const [result, setResult] = useState<Completion>();
+  const [error, setError] = useState("");
+  const [waiting, setWaiting] = useState(false);
+  async function run(event: React.FormEvent) {
+    event.preventDefault();
+    setResult(undefined);
+    setError("");
+    setWaiting(true);
+    const list = options
+      .split(",")
+      .map((value) => value.trim())
+      .filter(Boolean);
+    try {
+      setResult(
+        await api<Completion>("completions", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Idempotency-Key": crypto.randomUUID(),
+          },
+          body: JSON.stringify({
+            prompt,
+            task_type: task,
+            verification_mode: mode,
+            max_output_tokens: tokens,
+            ...(task === "extraction" ? { required_fields: list } : {}),
+            ...(task === "classification" ? { labels: list } : {}),
+          }),
+        }),
+      );
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setWaiting(false);
+      void refresh();
+    }
+  }
+  function sample(next: string) {
+    setTask(next);
+    setPrompt(examples[next].prompt);
+    setOptions(examples[next].options || "");
+  }
+  return (
+    <>
+      <Heading
+        label="Routing playground"
+        description="Try a real request and inspect the model decision."
+      />
+      <div className="chart-grid playground">
+        <form className="card panel form" onSubmit={run}>
+          <div className="panel-heading">
+            <div>
+              <h2>Request</h2>
+            </div>
+            <Terminal size={18} />
+          </div>
+          <label>
+            Task type
+            <select value={task} onChange={(e) => sample(e.target.value)}>
+              {tasks.map((name) => (
+                <option key={name}>{name}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Prompt
+            <textarea
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              rows={6}
+              required
+            />
+          </label>
+          {["extraction", "classification"].includes(task) && (
+            <label>
+              {task === "extraction" ? "Required fields" : "Allowed labels"}
+              <input
+                value={options}
+                onChange={(e) => setOptions(e.target.value)}
+                required
+              />
+              <small>Separate values with commas.</small>
+            </label>
+          )}
+          <div className="form-grid">
+            <label>
+              Verification
+              <select value={mode} onChange={(e) => setMode(e.target.value)}>
+                <option value="strict">Strict</option>
+                <option value="background" disabled={!config?.store_content}>
+                  Background
+                </option>
+                <option value="off">Off</option>
+              </select>
+            </label>
+            <label>
+              Max output tokens
+              <input
+                type="number"
+                min={1}
+                max={2048}
+                value={tokens}
+                onChange={(e) => setTokens(Number(e.target.value))}
+                required
+              />
+            </label>
+          </div>
+          <button className="primary" disabled={waiting}>
+            <Zap size={15} />
+            {waiting ? "Running…" : "Run request"}
+          </button>
+        </form>
+        <section className="card panel">
+          <div className="panel-heading">
+            <div>
+              <h2>Response</h2>
+            </div>
+            <Activity size={19} />
+          </div>
+          {error && (
+            <div className="notice error" role="alert">
+              {error}
+            </div>
+          )}
+          {waiting && (
+            <div role="status" className="empty">
+              <RefreshCw size={22} className="spin" />
+              Waiting for inference…
+            </div>
+          )}
+          {!result && !waiting && !error && (
+            <div className="empty">
+              <Terminal size={22} />
+              Run a request to see its response.
+            </div>
+          )}
+          {result && (
+            <div className="result">
+              <div className="result-title">
+                <strong className="mono">{result.model.id}</strong>
+                <Badge value={result.verification.status} />
+              </div>
+              <pre>{result.content}</pre>
+              <dl>
+                <div>
+                  <dt>Complexity</dt>
+                  <dd>{result.routing.tier}</dd>
+                </div>
+                <div>
+                  <dt>Latency</dt>
+                  <dd>{duration(result.latency_ms)}</dd>
+                </div>
+                <div>
+                  <dt>Routing basis</dt>
+                  <dd>{result.routing.reasons.map(pretty).join(", ")}</dd>
+                </div>
+              </dl>
+              <button
+                className="secondary"
+                onClick={() => select(result.request_id)}
+              >
+                Inspect request <ArrowUpRight size={14} />
+              </button>
+            </div>
+          )}
+        </section>
+      </div>
+    </>
+  );
+}
+
+function PolicyEditor({
+  config,
+  saved,
+  reload,
+}: {
+  config: Config;
+  saved: (next: Config) => void;
+  reload: () => Promise<void>;
+}) {
+  const [draft, setDraft] = useState(JSON.stringify(config.config, null, 2));
+  const [versions, setVersions] = useState<
+    { version: number; config: Policy }[]
+  >([]);
+  const [status, setStatus] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api<typeof versions>("routing-config/versions")
+      .then(setVersions)
+      .catch((e: Error) => setStatus(e.message));
+  }, []);
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setStatus("");
+    try {
+      const next = await api<Config>("routing-config", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          expected_version: config.version,
+          config: JSON.parse(draft),
+        }),
+      });
+      saved(next);
+    } catch (e) {
+      setStatus((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <Heading
+        label="Routing policy"
+        description={
+          "Editing active policy v" +
+          config.version +
+          ". Changes apply to new requests."
+        }
+      />
+      <form className="card panel form" onSubmit={submit}>
+        <div className="panel-heading">
+          <div>
+            <h2>Policy configuration</h2>
+            <p>
+              Set model preferences, task eligibility, and verification
+              thresholds.
+            </p>
+          </div>
+          <SlidersHorizontal size={19} />
+        </div>
+        <label>
+          Load saved version
+          <select
+            defaultValue=""
+            onChange={(e) => {
+              const loaded = versions.find(
+                (item) => item.version === Number(e.target.value),
+              );
+              if (loaded) setDraft(JSON.stringify(loaded.config, null, 2));
+            }}
+          >
+            <option value="" disabled>
+              Choose a version
+            </option>
+            {versions.map((item) => (
+              <option key={item.version} value={item.version}>
+                Version {item.version}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Policy JSON
+          <textarea
+            className="mono"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            spellCheck={false}
+            rows={21}
+            required
+          />
+        </label>
+        {status && (
+          <div className="notice error" role="alert">
+            {status}
+          </div>
+        )}
+        <div className="actions">
+          <button className="primary" disabled={busy}>
+            {busy ? "Saving…" : "Save policy"}
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => {
+              setDraft(JSON.stringify(config.config, null, 2));
+              void reload();
+            }}
+          >
+            Reload active version
+          </button>
+        </div>
+      </form>
+    </>
+  );
+}
+
+function Audit({ id, close }: { id: string; close: () => void }) {
+  const [detail, setDetail] = useState<Detail>();
+  const [error, setError] = useState("");
+  const [reviewer, setReviewer] = useState("");
+  const [tier, setTier] = useState("simple");
+  const [reason, setReason] = useState("");
+  const [feedback, setFeedback] = useState("");
+  useEffect(() => {
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll() {
+      try {
+        const data = await api<Detail>("requests/" + id);
+        if (!active) return;
+        setDetail(data);
+        if (["pending", "running"].includes(data.verification?.status ?? ""))
+          timer = setTimeout(poll, 1500);
+      } catch (e) {
+        if (active) setError((e as Error).message);
+      }
+    }
+    void poll();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [id]);
+  async function review(event: React.FormEvent) {
+    event.preventDefault();
+    setFeedback("");
+    try {
+      await api("feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          request_id: id,
+          reviewer,
+          suggested_tier: tier,
+          reason,
+          approved: true,
+        }),
+      });
+      setFeedback("Reviewed feedback saved.");
+      setReason("");
+    } catch (e) {
+      setFeedback((e as Error).message);
+    }
+  }
+  return (
+    <div className="overlay" onClick={close}>
+      <dialog
+        open
+        aria-label="Request details"
+        className="drawer"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") close();
+        }}
+      >
+        <div className="panel-heading">
+          <div>
+            <h2>Request details</h2>
+            <p className="mono">{id}</p>
+          </div>
+          <button
+            autoFocus
+            className="icon"
+            onClick={close}
+            aria-label="Close details"
+          >
+            <X size={20} />
+          </button>
+        </div>
+        {error && <p className="notice error">{error}</p>}
+        {!detail && !error && <p role="status">Loading request…</p>}
+        {detail && (
+          <>
+            <div className="result-title">
+              <strong>{detail.response.model?.id ?? "No answer"}</strong>
+              <Badge value={detail.verification?.status} />
+            </div>
+            {detail.verification?.reason && (
+              <p className="muted">{pretty(detail.verification.reason)}</p>
+            )}
+            {detail.response.content && <pre>{detail.response.content}</pre>}
+            {detail.correction && (
+              <>
+                <h3>Suggested correction</h3>
+                <pre>{detail.correction}</pre>
+              </>
+            )}
+            {detail.response.routing && (
+              <>
+                <h3>Routing decision</h3>
+                <dl>
+                  <div>
+                    <dt>Policy version</dt>
+                    <dd>{detail.response.routing.policy_version}</dd>
+                  </div>
+                  <div>
+                    <dt>Classifier</dt>
+                    <dd>{detail.response.routing.classifier_version}</dd>
+                  </div>
+                  <div>
+                    <dt>Complexity</dt>
+                    <dd>
+                      {detail.response.routing.effective_tier} ·{" "}
+                      {pct(detail.response.routing.confidence)} confidence
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Reasons</dt>
+                    <dd>
+                      {detail.response.routing.reasons.map(pretty).join(", ")}
+                    </dd>
+                  </div>
+                  {detail.response.model?.digest && (
+                    <div>
+                      <dt>Model digest</dt>
+                      <dd className="mono">
+                        {detail.response.model.digest.slice(0, 16)}
+                      </dd>
+                    </div>
+                  )}
+                </dl>
+              </>
+            )}
+            <h3>Inference attempts</h3>
+            <div className="attempts">
+              {detail.attempts.map((attempt) => (
+                <div key={attempt.id}>
+                  <span className="mono">
+                    {attempt.model}
+                    <small>
+                      {pretty(attempt.purpose)} · {attempt.status}
+                    </small>
+                  </span>
+                  <strong>{duration(attempt.inference_ms)}</strong>
+                </div>
+              ))}
+            </div>
+            <p className="muted">
+              Total inference {duration(detail.accounting.inference_ms)} ·{" "}
+              {detail.accounting.complete
+                ? "accounting complete"
+                : "accounting incomplete"}
+            </p>
+            <p className="muted">
+              {count(detail.accounting.input_tokens)} reported input tokens ·{" "}
+              {count(detail.accounting.output_tokens)} reported output tokens
+            </p>
+            <form className="form review" onSubmit={review}>
+              <h3>Review routing</h3>
+              <div className="form-grid">
+                <label>
+                  Reviewer
+                  <input
+                    required
+                    value={reviewer}
+                    onChange={(e) => setReviewer(e.target.value)}
+                  />
+                </label>
+                <label>
+                  Suggested tier
+                  <select
+                    value={tier}
+                    onChange={(e) => setTier(e.target.value)}
+                  >
+                    {["simple", "moderate", "complex"].map((value) => (
+                      <option key={value}>{value}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <label>
+                Reason
+                <textarea
+                  required
+                  minLength={3}
+                  rows={3}
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                />
+              </label>
+              <button className="secondary">Save reviewed feedback</button>
+              {feedback && (
+                <div role="status" className="notice">
+                  {feedback}
+                </div>
+              )}
+            </form>
+          </>
+        )}
+      </dialog>
+    </div>
+  );
+}

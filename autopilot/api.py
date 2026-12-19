@@ -1,0 +1,381 @@
+import json
+import logging
+import math
+import sqlite3
+import time
+from collections import Counter
+from contextlib import asynccontextmanager
+from datetime import datetime
+from pathlib import Path
+from uuid import uuid4
+
+from fastapi import FastAPI, Header, Query, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+
+from autopilot.contracts import ApiError, Completion, Feedback, UpdatePolicy
+from autopilot.db import DB, public_status, summarize_attempts
+from autopilot.provider import create_provider
+from autopilot.service import Service, error_body
+from autopilot.settings import Settings
+
+
+def create_app(settings=None, provider=None):
+    settings = settings or Settings.from_env()
+    db = DB(settings.db)
+
+    @asynccontextmanager
+    async def lifespan(app):
+        local = provider or create_provider(settings)
+        db.initialize(settings.seed())
+        app.state.service = Service(settings, db, local)
+        try:
+            yield
+        finally:
+            await local.close()
+
+    app = FastAPI(title="LLM Cost Autopilot", version="1.0.0", lifespan=lifespan)
+
+    @app.exception_handler(ApiError)
+    async def api_error(_request, error):
+        return JSONResponse(
+            error_body(error),
+            error.status,
+            headers={"Retry-After": "3"} if error.status == 429 else None,
+        )
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(_request, error):
+        issue = error.errors()[0]
+        malformed = issue["type"] == "json_invalid"
+        location = ".".join(map(str, issue["loc"]))
+        return await api_error(
+            _request,
+            ApiError(
+                400 if malformed else 422,
+                "invalid_json" if malformed else "invalid_request",
+                f"{location}: {issue['msg']}",
+            ),
+        )
+
+    @app.exception_handler(sqlite3.Error)
+    async def database_error(request, error):
+        logging.getLogger(__name__).error(
+            "SQLite operation failed: %s", type(error).__name__
+        )
+        return await api_error(
+            request,
+            ApiError(503, "database_unavailable", "Database operation failed.", True),
+        )
+
+    @app.middleware("http")
+    async def limit_body(request, call_next):
+        if request.method in {"POST", "PUT", "PATCH"}:
+            size = 0
+            chunks = []
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > 65536:
+                    return await api_error(
+                        request,
+                        ApiError(413, "body_too_large", "Request exceeds 64 KiB."),
+                    )
+                chunks.append(chunk)
+            request._body = b"".join(chunks)
+        return await call_next(request)
+
+    @app.get("/health/live")
+    def live():
+        return {"status": "ok"}
+
+    @app.get("/health/ready")
+    async def ready(request: Request):
+        _, policy = db.policy()
+        installed = await request.app.state.service.provider.installed()
+        missing = [m.id for m in policy.models if m.enabled and m.id not in installed]
+        return JSONResponse(
+            {"status": "degraded" if missing else "ok", "missing": missing},
+            503 if missing else 200,
+        )
+
+    @app.post("/v1/completions")
+    async def complete(
+        payload: Completion,
+        request: Request,
+        idempotency_key: str | None = Header(
+            default=None, max_length=128, min_length=1
+        ),
+    ):
+        response, status = await request.app.state.service.complete(
+            payload, idempotency_key
+        )
+        return JSONResponse(
+            response, status, headers={"Retry-After": "3"} if status == 429 else None
+        )
+
+    @app.get("/v1/models")
+    async def models(request: Request):
+        _, policy = db.policy()
+        try:
+            installed = await request.app.state.service.provider.installed()
+            online = True
+        except ApiError:
+            installed, online = {}, False
+        return {
+            "provider": request.app.state.service.provider.name,
+            "online": online,
+            "models": [
+                m.model_dump()
+                | {
+                    "installed": m.id in installed,
+                    "reference": m.id == policy.reference_model,
+                    "digest": installed.get(m.id, {}).get("digest"),
+                    "details": installed.get(m.id, {}).get("details"),
+                }
+                for m in policy.models
+            ],
+        }
+
+    @app.get("/v1/routing-config")
+    def get_policy():
+        version, policy = db.policy()
+        return {
+            "version": version,
+            "config": policy.model_dump(),
+            "store_content": settings.store,
+        }
+
+    @app.put("/v1/routing-config")
+    def set_policy(update: UpdatePolicy):
+        version = db.update(update.expected_version, update.config)
+        return {
+            "version": version,
+            "config": update.config.model_dump(),
+            "store_content": settings.store,
+        }
+
+    @app.get("/v1/routing-config/versions")
+    def versions():
+        with db.conn() as conn:
+            rows = conn.execute(
+                "SELECT * FROM policies ORDER BY version DESC LIMIT 100"
+            ).fetchall()
+        return [
+            {
+                "version": row["version"],
+                "created_at": row["created"],
+                "config": json.loads(row["config"]),
+            }
+            for row in rows
+        ]
+
+    @app.get("/v1/requests/{request_id}")
+    def detail(request_id: str):
+        return db.detail(request_id)
+
+    @app.get("/v1/requests")
+    def requests(
+        limit: int = Query(30, ge=1, le=200),
+        task: str | None = None,
+        version: int | None = None,
+        model: str | None = None,
+        mode: str | None = None,
+        start: datetime | None = None,
+        end: datetime | None = None,
+    ):
+        where, args = filters(start, end, task, version, model, mode)
+        with db.conn() as conn:
+            rows = conn.execute(
+                f"""SELECT r.*, j.state AS job_state, j.result AS job_result FROM requests r
+                LEFT JOIN jobs j ON r.id=j.request_id {where} ORDER BY r.created DESC LIMIT ?""",
+                (*args, limit),
+            ).fetchall()
+        return {"requests": [brief(row) for row in rows]}
+
+    @app.get("/v1/stats")
+    def stats(
+        start: datetime | None = None,
+        end: datetime | None = None,
+        task: str | None = None,
+        version: int | None = None,
+        model: str | None = None,
+        mode: str | None = None,
+    ):
+        where, args = filters(start, end, task, version, model, mode)
+        with db.conn(True) as conn:
+            db.purge(conn, time.time())
+            rows = conn.execute(
+                f"""SELECT r.*, j.state AS job_state, j.result AS job_result FROM requests r
+                LEFT JOIN jobs j ON r.id=j.request_id {where}""",
+                args,
+            ).fetchall()
+            attempts = conn.execute(
+                f"SELECT a.*, r.version FROM attempts a JOIN requests r ON a.request_id=r.id {where}",
+                args,
+            ).fetchall()
+        versions_used = {item["version"] for item in attempts}
+        rate = (
+            db.policy(versions_used.pop())[1].device_hour_usd
+            if len(versions_used) == 1
+            else None
+        )
+        accounting = summarize_attempts(attempts, rate)
+        items = [brief(row) for row in rows]
+        verification = Counter(
+            item["verification"] for item in items if item["verification"]
+        )
+        evaluated = verification["passed"] + verification["failed"]
+        success = sum(item["status"] == "ok" for item in items)
+        latencies = sorted(
+            item["latency_ms"] for item in items if item["latency_ms"] is not None
+        )
+        return {
+            "as_of": time.time(),
+            "total": len(items),
+            "successful": success,
+            "errors": sum(item["status"] in {"error", "interrupted"} for item in items),
+            "accounting": accounting
+            | {
+                "complete": accounting["complete"]
+                and not (
+                    verification["pending"]
+                    or verification["running"]
+                    or any(item["status"] == "running" for item in items)
+                )
+            },
+            "models": dict(Counter(item["model"] for item in items if item["model"])),
+            "tiers": dict(Counter(item["tier"] for item in items if item["tier"])),
+            "verification": dict(verification),
+            "evaluated": evaluated,
+            "quality_by_mode": {
+                mode_name: dict(
+                    Counter(
+                        item["verification"]
+                        for item in items
+                        if item["mode"] == mode_name and item["verification"]
+                    )
+                )
+                for mode_name in ("strict", "background", "off")
+            },
+            "quality_scores": dict(
+                Counter(
+                    str(item["score"]) for item in items if item["score"] is not None
+                )
+            ),
+            "pass_rate": verification["passed"] / evaluated if evaluated else None,
+            "coverage": evaluated / success if success else None,
+            "fallbacks": sum(item["fallback"] for item in items),
+            "corrections": sum(item["corrected"] for item in items),
+            "background_failures": sum(
+                item["verification"] == "failed" and item["mode"] == "background"
+                for item in items
+            ),
+            "p50_ms": percentile(latencies, 0.5),
+            "p95_ms": percentile(latencies, 0.95),
+        }
+
+    @app.post("/v1/feedback", status_code=201)
+    def feedback(payload: Feedback):
+        with db.conn(True) as conn:
+            row = conn.execute(
+                "SELECT version FROM requests WHERE id=?", (payload.request_id,)
+            ).fetchone()
+            if not row:
+                raise ApiError(404, "not_found", "Request not found.")
+            config = conn.execute(
+                "SELECT config FROM policies WHERE version=?", (row["version"],)
+            ).fetchone()
+            if payload.minimum_model and payload.minimum_model not in {
+                m["id"] for m in json.loads(config["config"])["models"]
+            }:
+                raise ApiError(
+                    422, "unknown_model", "Feedback references an unknown model."
+                )
+            identifier = uuid4().hex
+            conn.execute(
+                "INSERT INTO feedback VALUES (?,?,?,?)",
+                (
+                    identifier,
+                    payload.request_id,
+                    payload.model_dump_json(),
+                    time.time(),
+                ),
+            )
+        return {"id": identifier, "approved": payload.approved}
+
+    @app.get("/v1/feedback")
+    def list_feedback(approved: bool = False):
+        with db.conn() as conn:
+            rows = conn.execute(
+                """SELECT * FROM feedback ORDER BY created DESC LIMIT 500"""
+            ).fetchall()
+        return {
+            "feedback": [
+                json.loads(row["details"])
+                | {"id": row["id"], "created_at": row["created"]}
+                for row in rows
+                if not approved or json.loads(row["details"])["approved"]
+            ]
+        }
+
+    @app.get("/v1/benchmark")
+    def benchmark():
+        path = Path("reports/benchmark.json")
+        if not path.is_file():
+            path = Path("evidence/benchmark.json")
+        return {"report": json.loads(path.read_text()) if path.is_file() else None}
+
+    return app
+
+
+def filters(start, end, task, version, model, mode):
+    conditions, args = [], []
+    for column, operator, value in (
+        ("created", ">=", timestamp(start)),
+        ("created", "<", timestamp(end)),
+        ("task", "=", task),
+        ("version", "=", version),
+        ("model", "=", model),
+        ("mode", "=", mode),
+    ):
+        if value is not None:
+            conditions.append(f"r.{column}{operator}?")
+            args.append(value)
+    return ("WHERE " + " AND ".join(conditions) if conditions else ""), args
+
+
+def timestamp(value):
+    if value is not None and value.utcoffset() is None:
+        raise ApiError(422, "timezone_required", "Supply a UTC offset in date filters.")
+    return value.timestamp() if value is not None else None
+
+
+def percentile(values, fraction):
+    return values[math.ceil(len(values) * fraction) - 1] if values else None
+
+
+def brief(row):
+    response = json.loads(row["response"] or "{}")
+    verification = response.get("verification", {})
+    if row["job_result"]:
+        verification |= json.loads(row["job_result"])
+    elif row["job_state"] == "leased":
+        verification["status"] = "running"
+    return {
+        "request_id": row["id"],
+        "created_at": row["created"],
+        "status": public_status(row),
+        "task_type": row["task"],
+        "mode": row["mode"],
+        "tier": row["tier"],
+        "model": row["model"],
+        "version": row["version"],
+        "verification": verification.get("status"),
+        "latency_ms": row["latency"],
+        "fallback": response.get("routing", {}).get("fallback_used", False),
+        "corrected": verification.get("corrected", False),
+        "score": verification.get("score"),
+    }
+
+
+app = create_app()

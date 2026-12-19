@@ -1,0 +1,339 @@
+{
+  "calls": [
+    {
+      "status": "ok",
+      "usage_reported": true,
+      "format_ok": true,
+      "load_ms": 1.372365,
+      "model": "qwen3:0.6b",
+      "prompt_id": "smoke-1",
+      "task": "extraction",
+      "digest": "7df6b6e09427a769808717c0a93cadc4ae99ed4eb8bf5ca557c90846becea435",
+      "seconds": 0.32118392200004564
+    },
+    {
+      "status": "ok",
+      "usage_reported": true,
+      "format_ok": true,
+      "load_ms": 0.72849,
+      "model": "qwen3:0.6b",
+      "prompt_id": "smoke-2",
+      "task": "extraction",
+      "digest": "7df6b6e09427a769808717c0a93cadc4ae99ed4eb8bf5ca557c90846becea435",
+      "seconds": 0.37614535199986676
+    },
+    {
+      "status": "ok",
+      "usage_reported": true,
+      "format_ok": true,
+      "load_ms": 0.677067,
+      "model": "qwen3:0.6b",
+      "prompt_id": "smoke-3",
+      "task": "classification",
+      "digest": "7df6b6e09427a769808717c0a93cadc4ae99ed4eb8bf5ca557c90846becea435",
+      "seconds": 0.2606291869999495
+    },
+    {
+      "status": "ok",
+      "usage_reported": true,
+      "format_ok": true,
+      "load_ms": 0.708309,
+      "model": "qwen3:0.6b",
+      "prompt_id": "smoke-4",
+      "task": "classification",
+      "digest": "7df6b6e09427a769808717c0a93cadc4ae99ed4eb8bf5ca557c90846becea435",
+      "seconds": 0.24653152800010503
+    },
+    {
+      "status": "ok",
+      "usage_reported": true,
+      "format_ok": true,
+      "load_ms": 0.698669,
+      "model": "qwen3:0.6b",
+      "prompt_id": "smoke-5",
+      "task": "qa",
+      "digest": "7df6b6e09427a769808717c0a93cadc4ae99ed4eb8bf5ca557c90846becea435",
+      "seconds": 0.187104379999937
+    },
+    {
+      "status": "ok",
+      "usage_reported": true,
+      "format_ok": true,
+      "load_ms": 0.679907,
+      "model": "qwen3:0.6b",
+      "prompt_id": "smoke-6",
+      "task": "qa",
+      "digest": "7df6b6e09427a769808717c0a93cadc4ae99ed4eb8bf5ca557c90846becea435",
+      "seconds": 0.29100937700013674
+    },
+    {
+      "status": "ok",
+      "usage_reported": true,
+      "format_ok": true,
+      "load_ms": 1.198914,
+      "model": "qwen3:0.6b",
+      "prompt_id": "smoke-7",
+      "task": "summarization",
+      "digest": "7df6b6e09427a769808717c0a93cadc4ae99ed4eb8bf5ca557c90846becea435",
+      "seconds": 0.5127915349999057
+    },
+    {
+      "status": "ok",
+      "usage_reported": true,
+      "format_ok": true,
+      "load_ms": 0.719439,
+      "model": "qwen3:0.6b",
+      "prompt_id": "smoke-8",
+      "task": "summarization",
+      "digest": "7df6b6e09427a769808717c0a93cadc4ae99ed4eb8bf5ca557c90846becea435",
+      "seconds": 0.5434570160000476
+    },
+    {
+      "status": "ok",
+      "usage_reported": true,
+      "format_ok": true,
+      "load_ms": 0.709529,
+      "model": "qwen3:0.6b",
+      "prompt_id": "smoke-9",
+      "task": "reasoning",
+      "digest": "7df6b6e09427a769808717c0a93cadc4ae99ed4eb8bf5ca557c90846becea435",
+      "seconds": 0.2267679640001461
+    },
+    {
+      "status": "ok",
+      "usage_reported": true,
+      "format_ok": true,
+      "load_ms": 0.677007,
+      "model": "qwen3:0.6b",
+      "prompt_id": "smoke-10",
+      "task": "creative",
+      "digest": "7df6b6e09427a769808717c0a93cadc4ae99ed4eb8bf5ca557c90846becea435",
+      "seconds": 0.3674213660001442
+    },
+    {
+      "status": "ok",
+      "usage_reported": true,
+      "format_ok": true,
+      "load_ms": 4.790173,
+      "model": "qwen3:1.7b",
+      "prompt_id": "smoke-1",
+      "task": "extraction",
+      "digest": "8f68893c685c3ddff2aa3fffce2aa60a30bb2da65ca488b61fff134a4d1730e7",
+      "seconds": 0.7681298049999441
+    },
+    {
+      "status": "ok",
+      "usage_reported": true,
+      "format_ok": true,
+      "load_ms": 0.704329,
+      "model": "qwen3:1.7b",
+      "prompt_id": "smoke-2",
+      "task": "extraction",
+      "digest": "8f68893c685c3ddff2aa3fffce2aa60a30bb2da65ca488b61fff134a4d1730e7",
+      "seconds": 0.9760746910001217
+    },
+    {
+      "status": "ok",
+      "usage_reported": true,
+      "format_ok": true,
+      "load_ms": 0.72598,
+      "model": "qwen3:1.7b",
+      "prompt_id": "smoke-3",
+      "task": "classification",
+      "digest": "8f68893c685c3ddff2aa3fffce2aa60a30bb2da65ca488b61fff134a4d1730e7",
+      "seconds": 0.7583455550000053
+    },
+    {
+      "status": "ok",
+      "usage_reported": true,
+      "format_ok": true,
+      "load_ms": 0.775374,
+      "model": "qwen3:1.7b",
+      "prompt_id": "smoke-4",
+      "task": "classification",
+      "digest": "8f68893c685c3ddff2aa3fffce2aa60a30bb2da65ca488b61fff134a4d1730e7",
+      "seconds": 0.7296216189999996
+    },
+    {
+      "status": "ok",
+      "usage_reported": true,
+      "format_ok": true,
+      "load_ms": 0.729081,
+      "model": "qwen3:1.7b",
+      "prompt_id": "smoke-5",
+      "task": "qa",
+      "digest": "8f68893c685c3ddff2aa3fffce2aa60a30bb2da65ca488b61fff134a4d1730e7",
+      "seconds": 0.5787261560001298
+    },
+    {
+      "status": "ok",
+      "usage_reported": true,
+      "format_ok": true,
+      "load_ms": 0.689388,
+      "model": "qwen3:1.7b",
+      "prompt_id": "smoke-6",
+      "task": "qa",
+      "digest": "8f68893c685c3ddff2aa3fffce2aa60a30bb2da65ca488b61fff134a4d1730e7",
+      "seconds": 0.9169517640000322
+    },
+    {
+      "status": "ok",
+      "usage_reported": true,
+      "format_ok": true,
+      "load_ms": 0.71736,
+      "model": "qwen3:1.7b",
+      "prompt_id": "smoke-7",
+      "task": "summarization",
+      "digest": "8f68893c685c3ddff2aa3fffce2aa60a30bb2da65ca488b61fff134a4d1730e7",
+      "seconds": 1.7747093450000193
+    },
+    {
+      "status": "ok",
+      "usage_reported": true,
+      "format_ok": true,
+      "load_ms": 0.631584,
+      "model": "qwen3:1.7b",
+      "prompt_id": "smoke-8",
+      "task": "summarization",
+      "digest": "8f68893c685c3ddff2aa3fffce2aa60a30bb2da65ca488b61fff134a4d1730e7",
+      "seconds": 1.200615641000013
+    },
+    {
+      "status": "ok",
+      "usage_reported": true,
+      "format_ok": true,
+      "load_ms": 0.708439,
+      "model": "qwen3:1.7b",
+      "prompt_id": "smoke-9",
+      "task": "reasoning",
+      "digest": "8f68893c685c3ddff2aa3fffce2aa60a30bb2da65ca488b61fff134a4d1730e7",
+      "seconds": 0.4411431379999158
+    },
+    {
+      "status": "ok",
+      "usage_reported": true,
+      "format_ok": true,
+      "load_ms": 0.664106,
+      "model": "qwen3:1.7b",
+      "prompt_id": "smoke-10",
+      "task": "creative",
+      "digest": "8f68893c685c3ddff2aa3fffce2aa60a30bb2da65ca488b61fff134a4d1730e7",
+      "seconds": 0.918654001999812
+    },
+    {
+      "status": "ok",
+      "usage_reported": true,
+      "format_ok": true,
+      "load_ms": 0.831708,
+      "model": "qwen3:4b",
+      "prompt_id": "smoke-1",
+      "task": "extraction",
+      "digest": "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
+      "seconds": 1.7522835779998331
+    },
+    {
+      "status": "ok",
+      "usage_reported": true,
+      "format_ok": true,
+      "load_ms": 0.728341,
+      "model": "qwen3:4b",
+      "prompt_id": "smoke-2",
+      "task": "extraction",
+      "digest": "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
+      "seconds": 2.3597801829998843
+    },
+    {
+      "status": "ok",
+      "usage_reported": true,
+      "format_ok": true,
+      "load_ms": 0.807196,
+      "model": "qwen3:4b",
+      "prompt_id": "smoke-3",
+      "task": "classification",
+      "digest": "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
+      "seconds": 2.1965616140000748
+    },
+    {
+      "status": "ok",
+      "usage_reported": true,
+      "format_ok": true,
+      "load_ms": 0.792006,
+      "model": "qwen3:4b",
+      "prompt_id": "smoke-4",
+      "task": "classification",
+      "digest": "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
+      "seconds": 1.9613545429999704
+    },
+    {
+      "status": "ok",
+      "usage_reported": true,
+      "format_ok": true,
+      "load_ms": 0.658766,
+      "model": "qwen3:4b",
+      "prompt_id": "smoke-5",
+      "task": "qa",
+      "digest": "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
+      "seconds": 5.534608925999919
+    },
+    {
+      "status": "ok",
+      "usage_reported": true,
+      "format_ok": true,
+      "load_ms": 0.71981,
+      "model": "qwen3:4b",
+      "prompt_id": "smoke-6",
+      "task": "qa",
+      "digest": "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
+      "seconds": 5.034656670999993
+    },
+    {
+      "status": "ok",
+      "usage_reported": true,
+      "format_ok": true,
+      "load_ms": 0.663786,
+      "model": "qwen3:4b",
+      "prompt_id": "smoke-7",
+      "task": "summarization",
+      "digest": "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
+      "seconds": 5.537454725000089
+    },
+    {
+      "status": "ok",
+      "usage_reported": true,
+      "format_ok": true,
+      "load_ms": 0.673317,
+      "model": "qwen3:4b",
+      "prompt_id": "smoke-8",
+      "task": "summarization",
+      "digest": "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
+      "seconds": 6.1760593139999855
+    },
+    {
+      "status": "ok",
+      "usage_reported": true,
+      "format_ok": true,
+      "load_ms": 0.801146,
+      "model": "qwen3:4b",
+      "prompt_id": "smoke-9",
+      "task": "reasoning",
+      "digest": "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
+      "seconds": 6.4068735099999685
+    },
+    {
+      "status": "ok",
+      "usage_reported": true,
+      "format_ok": true,
+      "load_ms": 0.699659,
+      "model": "qwen3:4b",
+      "prompt_id": "smoke-10",
+      "task": "creative",
+      "digest": "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
+      "seconds": 5.462087704999931
+    }
+  ],
+  "warm_median_seconds": {
+    "qwen3:0.6b": 0.3060966495000912,
+    "qwen3:1.7b": 0.8425407844999881,
+    "qwen3:4b": 5.248372187999962
+  }
+}

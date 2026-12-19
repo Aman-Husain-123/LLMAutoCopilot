@@ -1,0 +1,13 @@
+reference_model: qwen3:4b
+models:
+  - {id: 'qwen3:0.6b', context: 4096, rank: 1}
+  - {id: 'qwen3:1.7b', context: 4096, rank: 2}
+  - {id: 'qwen3:4b', context: 4096, rank: 3}
+routes:
+  simple: ['qwen3:0.6b', 'qwen3:1.7b', 'qwen3:4b']
+  moderate: ['qwen3:1.7b', 'qwen3:4b']
+  complex: ['qwen3:4b']
+minimum_confidence: 0.65
+sample_rate: 0.10
+judge_threshold: 4
+device_hour_usd: null
