@@ -1735,6 +1735,7 @@ function TestChatbot({
   const [prompt, setPrompt] = useState("");
   const [taskType, setTaskType] = useState("qa");
   const [mode, setMode] = useState("strict");
+  const [maxTokens, setMaxTokens] = useState(1024);
   const [options, setOptions] = useState("order_id, vendor, total");
   const [labels, setLabels] = useState("billing, technical, account");
   const [busy, setBusy] = useState(false);
@@ -1771,7 +1772,7 @@ function TestChatbot({
       prompt: text,
       task_type: chosenTask,
       verification_mode: mode,
-      max_output_tokens: 512,
+      max_output_tokens: chosenTask === "reasoning" ? Math.max(maxTokens, 1536) : maxTokens,
       timeout_seconds: 120,
     };
     if (chosenTask === "extraction") {
@@ -2158,6 +2159,17 @@ function TestChatbot({
                 {!config?.store_content ? " (STORE_CONTENT=false)" : ""}
               </option>
               <option value="off">verification off</option>
+            </select>
+            <select
+              aria-label="Max output tokens"
+              value={maxTokens}
+              onChange={(e) => setMaxTokens(Number(e.target.value))}
+            >
+              {[256, 512, 1024, 1536, 2048].map((budget) => (
+                <option key={budget} value={budget}>
+                  max {budget} tokens
+                </option>
+              ))}
             </select>
             {taskType === "extraction" && (
               <input

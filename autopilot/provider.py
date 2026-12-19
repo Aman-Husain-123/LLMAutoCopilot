@@ -183,6 +183,13 @@ class OpenAI:
         data = await self._request("POST", "responses", seconds, json=body)
         try:
             if data["status"] != "completed":
+                reason = (data.get("incomplete_details") or {}).get("reason")
+                if data["status"] == "incomplete" and reason == "max_output_tokens":
+                    raise ApiError(
+                        502,
+                        "invalid_provider_response",
+                        "OpenAI stopped at max_output_tokens (reasoning models share this budget). Increase max_output_tokens (up to 2048).",
+                    )
                 raise ValueError("Incomplete completion")
             answer = "".join(
                 part["text"]
@@ -201,6 +208,8 @@ class OpenAI:
                 None,
                 None,
             )
+        except ApiError:
+            raise
         except (KeyError, TypeError, ValueError, AttributeError) as exc:
             raise ApiError(
                 502,
