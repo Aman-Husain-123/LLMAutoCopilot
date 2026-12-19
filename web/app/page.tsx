@@ -375,6 +375,7 @@ export default function Page() {
   const [modelFilter, setModelFilter] = useState("");
   const [modeFilter, setModeFilter] = useState("");
   const [versionFilter, setVersionFilter] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
   const [menu, setMenu] = useState(false);
   const [loading, setLoading] = useState(true);
   const [theme, setTheme] = useState<"light" | "dark">("light");
@@ -449,7 +450,20 @@ export default function Page() {
     baseline && testedPolicy
       ? 100 * (testedPolicy.pass_rate - baseline.pass_rate)
       : null;
-  const filteredRows = rows;
+  const q = searchQuery.trim().toLowerCase();
+  const filteredRows =
+    view === "Request log" && q
+      ? rows.filter((row) =>
+          [row.request_id, row.task_type, row.model, row.tier, row.verification]
+            .filter(Boolean)
+            .some((val) => String(val).toLowerCase().includes(q)),
+        )
+      : rows;
+  const trendRows = [...rows]
+    .filter((row) => row.latency_ms != null)
+    .slice(0, 12)
+    .reverse();
+  const trendMax = Math.max(1, ...trendRows.map((row) => row.latency_ms ?? 0));
   const qualityCounts =
     qualityMode === "all"
       ? (stats?.verification ?? {})
@@ -671,6 +685,51 @@ export default function Page() {
                   />
                 </section>
               </div>
+              {trendRows.length > 0 && (
+                <section className="card panel trend-panel">
+                  <div className="panel-heading">
+                    <div>
+                      <h2>Recent latency trend</h2>
+                      <p>
+                        Last {trendRows.length} completed requests (peak{" "}
+                        {duration(trendMax)})
+                      </p>
+                    </div>
+                    <ChartNoAxesColumnIncreasing size={19} />
+                  </div>
+                  <div className="trend-bars" role="list" aria-label="Recent request latencies">
+                    {trendRows.map((row) => (
+                      <button
+                        key={row.request_id}
+                        type="button"
+                        className="trend-col"
+                        title={
+                          row.request_id.slice(0, 8) +
+                          " · " +
+                          (row.model ?? "—") +
+                          " · " +
+                          duration(row.latency_ms)
+                        }
+                        onClick={() => setDetailId(row.request_id)}
+                      >
+                        <div className="trend-track">
+                          <div
+                            className="trend-fill"
+                            style={{
+                              height:
+                                Math.max(
+                                  6,
+                                  (100 * (row.latency_ms ?? 0)) / trendMax,
+                                ) + "%",
+                            }}
+                          />
+                        </div>
+                        <small>{duration(row.latency_ms)}</small>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
               {report && (
                 <section className="card panel benchmark-strip">
                   <div>
@@ -797,6 +856,14 @@ export default function Page() {
                   placeholder="Policy version"
                   value={versionFilter}
                   onChange={(e) => setVersionFilter(e.target.value)}
+                />
+                <input
+                  aria-label="Search requests"
+                  type="search"
+                  className="search-input"
+                  placeholder="Search ID, model, task…"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
                 />
                 <button className="secondary" onClick={() => void refresh()}>
                   <RefreshCw size={15} /> Refresh
