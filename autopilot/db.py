@@ -329,18 +329,24 @@ def public_status(row):
     return row["status"]
 
 
-def summarize_attempts(attempts, rate, models=None):
+def summarize_attempts(attempts, rate, models=None, models_by_version=None):
     ms = sum(row["inference_ms"] or 0 for row in attempts)
     unknown_timing = sum(row["inference_ms"] is None for row in attempts)
     unknown_usage = sum(
         row["input_tokens"] is None or row["output_tokens"] is None for row in attempts
     )
     estimated_token_cost_usd = None
-    if attempts and models and not unknown_usage:
+    if attempts and (models or models_by_version) and not unknown_usage:
         total = 0.0
         priced = True
         for row in attempts:
-            model = models.get(row["model"])
+            version = dict(row).get("version")
+            lookup = (
+                models_by_version.get(version)
+                if models_by_version and version is not None
+                else models
+            )
+            model = lookup.get(row["model"]) if lookup else None
             if (
                 model is None
                 or model.input_usd_per_million is None

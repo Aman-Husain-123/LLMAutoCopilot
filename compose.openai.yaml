@@ -8,6 +8,9 @@ x-backend: &backend
     ROUTING_CONFIG_PATH: ${ROUTING_CONFIG_PATH:-config/routing.openai.yaml}
     DATABASE_PATH: /app/data/autopilot.db
     STORE_CONTENT: ${STORE_CONTENT:-false}
+    MAX_CONCURRENCY: ${MAX_CONCURRENCY:-8}
+    MODELS_CACHE_TTL_SECONDS: ${MODELS_CACHE_TTL_SECONDS:-60}
+    AUTOPILOT_API_KEY: ${AUTOPILOT_API_KEY:-}
   volumes:
     - openai-state:/app/data
     - ./reports:/app/reports:ro
@@ -29,6 +32,7 @@ services:
     build: ./web
     environment:
       API_BASE_URL: http://api:8000
+      AUTOPILOT_API_KEY: ${AUTOPILOT_API_KEY:-}
     ports:
       - "127.0.0.1:3000:3000"
     depends_on:

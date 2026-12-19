@@ -308,6 +308,9 @@ All variables are read from `.env` by the backend (`autopilot/settings.py`).
 | `STORE_CONTENT` | `false` | Set `true` to retain prompts temporarily and enable `background` verification mode. |
 | `CONTENT_TTL_SECONDS` | `86400` | Retention TTL in seconds (default: 24 hours). |
 | `MAX_QUEUE` | `64` | Maximum queued capacity before returning `429`. |
+| `MAX_CONCURRENCY` | `1` (`ollama`) / `8` (`openai`) | Max concurrent inference slots shared by API and worker. |
+| `MODELS_CACHE_TTL_SECONDS` | `60` | TTL cache for provider `/models` registry lookups (`0` disables caching). |
+| `AUTOPILOT_API_KEY` | *(empty)* | Optional API key protecting `/v1/*` routes (`Authorization: Bearer` or `X-API-Key`). Forwarded server-side by the Next.js proxy. |
 
 ---
 

@@ -23,6 +23,9 @@ async function proxy(request: NextRequest, context: Context) {
     const value = request.headers.get(key);
     if (value) headers.set(key, value);
   }
+  if (process.env.AUTOPILOT_API_KEY) {
+    headers.set("x-api-key", process.env.AUTOPILOT_API_KEY);
+  }
   if (["POST", "PUT"].includes(request.method)) {
     const origin = request.headers.get("origin");
     if (origin && new URL(origin).host !== request.headers.get("host")) {

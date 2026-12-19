@@ -37,6 +37,24 @@ class Service:
         self.settings = settings
         self.db = db
         self.provider = provider
+        self._installed_cache = None
+        self._installed_expires = 0.0
+        self._installed_lock = asyncio.Lock()
+
+    async def installed(self, force=False):
+        ttl = self.settings.models_cache_ttl
+        now = time.monotonic()
+        if not force and ttl > 0 and self._installed_cache is not None and now < self._installed_expires:
+            return self._installed_cache
+        async with self._installed_lock:
+            now = time.monotonic()
+            if not force and ttl > 0 and self._installed_cache is not None and now < self._installed_expires:
+                return self._installed_cache
+            models = await self.provider.installed()
+            if ttl > 0:
+                self._installed_cache = models
+                self._installed_expires = time.monotonic() + ttl
+            return models
 
     async def invoke(
         self,
@@ -50,14 +68,20 @@ class Service:
         output_schema=None,
     ):
         owner = uuid4().hex
+        max_slots = self.settings.max_concurrency
         while time.monotonic() < deadline:
             now = time.time()
+            expires = now + max(0, deadline - time.monotonic()) + 5
+            acquired = 0
             with self.db.conn(True) as conn:
                 conn.execute("DELETE FROM slots WHERE expires<=?", (now,))
-                acquired = conn.execute(
-                    "INSERT OR IGNORE INTO slots VALUES (1,?,?)",
-                    (owner, now + max(0, deadline - time.monotonic()) + 5),
-                ).rowcount
+                for slot_id in range(1, max_slots + 1):
+                    acquired = conn.execute(
+                        "INSERT OR IGNORE INTO slots VALUES (?,?,?)",
+                        (slot_id, owner, expires),
+                    ).rowcount
+                    if acquired:
+                        break
             if acquired:
                 break
             await asyncio.sleep(min(0.1, max(0, deadline - time.monotonic())))
@@ -171,7 +195,7 @@ class Service:
     async def route(self, request_id, req, version, policy, start, deadline):
         try:
             async with asyncio.timeout(max(0, deadline - time.monotonic())):
-                installed = await self.provider.installed()
+                installed = await self.installed()
         except TimeoutError as exc:
             raise ApiError(
                 504, "deadline", "Deadline reached checking the model registry.", True
@@ -419,7 +443,7 @@ class Service:
         )
         try:
             async with asyncio.timeout(max(0, deadline - time.monotonic())):
-                installed = await self.provider.installed()
+                installed = await self.installed()
                 result, correction = await self.verify(
                     request_id,
                     req,

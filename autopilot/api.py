@@ -1,3 +1,4 @@
+import hmac
 import json
 import logging
 import math
@@ -70,6 +71,15 @@ def create_app(settings=None, provider=None):
 
     @app.middleware("http")
     async def limit_body(request, call_next):
+        if settings.api_key and request.url.path.startswith("/v1/"):
+            auth = request.headers.get("authorization", "")
+            bearer = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+            supplied = request.headers.get("x-api-key", "").strip() or bearer
+            if not supplied or not hmac.compare_digest(supplied, settings.api_key):
+                return await api_error(
+                    request,
+                    ApiError(401, "unauthorized", "Valid API key required."),
+                )
         if request.method in {"POST", "PUT", "PATCH"}:
             size = 0
             chunks = []
@@ -91,7 +101,7 @@ def create_app(settings=None, provider=None):
     @app.get("/health/ready")
     async def ready(request: Request):
         _, policy = db.policy()
-        installed = await request.app.state.service.provider.installed()
+        installed = await request.app.state.service.installed()
         missing = [m.id for m in policy.models if m.enabled and m.id not in installed]
         return JSONResponse(
             {"status": "degraded" if missing else "ok", "missing": missing},
@@ -117,7 +127,7 @@ def create_app(settings=None, provider=None):
     async def models(request: Request):
         _, policy = db.policy()
         try:
-            installed = await request.app.state.service.provider.installed()
+            installed = await request.app.state.service.installed()
             online = True
         except ApiError:
             installed, online = {}, False
@@ -214,12 +224,19 @@ def create_app(settings=None, provider=None):
                 args,
             ).fetchall()
         versions_used = {item["version"] for item in attempts}
+        policies_by_version = {v: db.policy(v)[1] for v in versions_used}
         single_policy = (
-            db.policy(next(iter(versions_used)))[1] if len(versions_used) == 1 else None
+            policies_by_version[next(iter(versions_used))]
+            if len(versions_used) == 1
+            else None
         )
         rate = single_policy.device_hour_usd if single_policy else None
-        model_map = {m.id: m for m in single_policy.models} if single_policy else {}
-        accounting = summarize_attempts(attempts, rate, model_map)
+        models_by_version = {
+            v: {m.id: m for m in pol.models} for v, pol in policies_by_version.items()
+        }
+        accounting = summarize_attempts(
+            attempts, rate, models_by_version=models_by_version
+        )
         items = [brief(row) for row in rows]
         verification = Counter(
             item["verification"] for item in items if item["verification"]

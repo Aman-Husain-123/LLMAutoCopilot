@@ -106,7 +106,7 @@ def test_routing_audit_and_idempotency(state):
 
 
 def test_validation_and_unavailable(state):
-    client, fake, _ = state
+    client, fake, service = state
     assert send(client, required_fields=[]).status_code == 422
     assert send(client, max_output_tokens=True).status_code == 422
     assert send(client, prompt="a" * 66000).status_code == 413
@@ -118,6 +118,7 @@ def test_validation_and_unavailable(state):
         == 400
     )
     fake.online = False
+    service._installed_cache = None
     assert send(client).status_code == 503
     assert client.get("/health/ready").status_code == 503
     assert not client.get("/v1/models").json()["online"]
@@ -449,3 +450,71 @@ def test_rules_route_short_reasoning_to_simple(tmp_path):
         task_type="reasoning",
     )
     assert classify(complex_req, missing)[0] == "complex"
+
+
+def test_stats_cost_accounting_across_policy_versions(state):
+    client, _, _ = state
+    v1 = client.get("/v1/routing-config").json()
+    for m in v1["config"]["models"]:
+        m["input_usd_per_million"] = 1.0
+        m["output_usd_per_million"] = 2.0
+    assert client.put(
+        "/v1/routing-config", json={"expected_version": 1, "config": v1["config"]}
+    ).is_success
+    send(client, verification_mode="off")
+    v2 = client.get("/v1/routing-config").json()
+    for m in v2["config"]["models"]:
+        m["input_usd_per_million"] = 3.0
+        m["output_usd_per_million"] = 6.0
+    assert client.put(
+        "/v1/routing-config", json={"expected_version": 2, "config": v2["config"]}
+    ).is_success
+    send(client, verification_mode="off")
+    stats = client.get("/v1/stats").json()
+    assert stats["accounting"]["estimated_token_cost_usd"] is not None
+    assert stats["accounting"]["estimated_token_cost_usd"] > 0
+
+
+def test_installed_cache_reuses_registry(state):
+    client, fake, _ = state
+    calls = 0
+    original = fake.installed
+
+    async def counted():
+        nonlocal calls
+        calls += 1
+        return await original()
+
+    fake.installed = counted
+    assert client.get("/v1/models").status_code == 200
+    assert client.get("/v1/models").status_code == 200
+    assert calls == 1
+
+
+def test_optional_api_key_auth(tmp_path):
+    from fastapi.testclient import TestClient
+
+    fake = FakeProvider()
+    settings = Settings(
+        db=tmp_path / "auth.db",
+        classifier=tmp_path / "missing",
+        api_key="test-secret-key",
+    )
+    with TestClient(create_app(settings, fake)) as client:
+        assert client.get("/health/live").status_code == 200
+        assert client.get("/v1/models").status_code == 401
+        assert (
+            client.get("/v1/models", headers={"X-API-Key": "wrong"}).status_code == 401
+        )
+        assert (
+            client.get(
+                "/v1/models", headers={"X-API-Key": "test-secret-key"}
+            ).status_code
+            == 200
+        )
+        assert (
+            client.get(
+                "/v1/models", headers={"Authorization": "Bearer test-secret-key"}
+            ).status_code
+            == 200
+        )

@@ -73,17 +73,25 @@ class Settings:
     provider: str = "ollama"
     openai_api_key: str = field(default="", repr=False)
     openai_base_url: str = "https://api.openai.com/v1"
+    max_concurrency: int = 1
+    models_cache_ttl: float = 60.0
+    api_key: str = field(default="", repr=False)
 
     def __post_init__(self):
         if self.provider not in {"ollama", "openai"}:
             raise ValueError("LLM_PROVIDER must be ollama or openai")
         if self.provider == "openai" and not self.openai_api_key.strip():
             raise ValueError("OPENAI_API_KEY is required when LLM_PROVIDER=openai")
+        if self.max_concurrency < 1:
+            raise ValueError("MAX_CONCURRENCY must be at least 1")
+        if self.models_cache_ttl < 0:
+            raise ValueError("MODELS_CACHE_TTL_SECONDS must be non-negative")
 
     @classmethod
     def from_env(cls):
         load_dotenv()
         provider = os.getenv("LLM_PROVIDER", "ollama").strip().lower()
+        default_concurrency = "8" if provider == "openai" else "1"
         return cls(
             Path(os.getenv("DATABASE_PATH", "data/autopilot.db")),
             Path(
@@ -102,6 +110,9 @@ class Settings:
             provider,
             os.getenv("OPENAI_API_KEY", "").strip(),
             os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1"),
+            max(1, int(os.getenv("MAX_CONCURRENCY") or default_concurrency)),
+            max(0.0, float(os.getenv("MODELS_CACHE_TTL_SECONDS") or "60")),
+            os.getenv("AUTOPILOT_API_KEY", "").strip(),
         )
 
     def seed(self):
