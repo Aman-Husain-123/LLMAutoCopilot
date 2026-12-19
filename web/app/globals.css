@@ -787,6 +787,279 @@ dd {
     transform: rotate(360deg);
   }
 }
+@keyframes auroraDrift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.7;
+  }
+  50% {
+    transform: translate3d(4%, -3%, 0) scale(1.08);
+    opacity: 1;
+  }
+}
+@keyframes viewRise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+@keyframes barGrowX {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+@keyframes barGrowY {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+@keyframes radarPulse {
+  0% {
+    box-shadow: 0 0 0 0 #6fd68799;
+  }
+  70% {
+    box-shadow: 0 0 0 7px #6fd68700;
+  }
+  100% {
+    box-shadow: 0 0 0 0 #6fd68700;
+  }
+}
+@keyframes drawerSlide {
+  from {
+    transform: translate3d(100%, 0, 0);
+    opacity: 0.6;
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+}
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes bubblePop {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+@keyframes brandGlow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 #d5f48d44, 0 6px 18px #d5f48d22;
+  }
+  50% {
+    box-shadow: 0 0 0 5px #d5f48d00, 0 6px 24px #d5f48d55;
+  }
+}
+@keyframes pipePulse {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    opacity: 1;
+    transform: translate3d(0, -1px, 0);
+  }
+}
+
+.body {
+  position: relative;
+  overflow-x: clip;
+}
+.body::before {
+  content: "";
+  position: fixed;
+  inset: -15% -10% auto -10%;
+  height: 55vh;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(38% 60% at 18% 20%, rgba(126, 210, 146, 0.14), transparent 70%),
+    radial-gradient(34% 56% at 82% 10%, rgba(213, 244, 141, 0.12), transparent 72%);
+  filter: blur(28px);
+  animation: auroraDrift 14s ease-in-out infinite;
+}
+:root[data-theme="dark"] .body::before {
+  background:
+    radial-gradient(38% 60% at 18% 20%, rgba(69, 173, 118, 0.18), transparent 70%),
+    radial-gradient(34% 56% at 82% 10%, rgba(213, 244, 141, 0.11), transparent 72%);
+}
+.topbar,
+main {
+  position: relative;
+  z-index: 1;
+}
+.brand-mark {
+  animation: brandGlow 3.8s ease-in-out infinite;
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.brand:hover .brand-mark {
+  transform: rotate(-6deg) scale(1.06);
+}
+i.online {
+  animation: radarPulse 2.2s ease-out infinite;
+}
+.view-stage {
+  animation: viewRise 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.metric,
+.model-card,
+.chart-grid > .panel,
+.trend-panel,
+.benchmark-strip,
+.table-card {
+  animation: viewRise 0.44s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.metric-grid .metric:nth-child(2),
+.model-grid .model-card:nth-child(2) {
+  animation-delay: 0.05s;
+}
+.metric-grid .metric:nth-child(3),
+.model-grid .model-card:nth-child(3) {
+  animation-delay: 0.1s;
+}
+.metric-grid .metric:nth-child(4),
+.model-grid .model-card:nth-child(4) {
+  animation-delay: 0.15s;
+}
+.model-grid .model-card:nth-child(5) {
+  animation-delay: 0.2s;
+}
+.metric,
+.model-card,
+.starter-chip {
+  transition:
+    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.24s ease,
+    border-color 0.24s ease,
+    background-color 0.2s ease;
+}
+.metric:hover,
+.model-card:hover,
+.starter-chip:hover {
+  transform: translate3d(0, -4px, 0) scale(1.012);
+  border-color: var(--focus);
+  box-shadow: 0 14px 30px -16px rgba(25, 78, 52, 0.35);
+}
+:root[data-theme="dark"] .metric:hover,
+:root[data-theme="dark"] .model-card:hover,
+:root[data-theme="dark"] .starter-chip:hover {
+  box-shadow: 0 16px 34px -16px rgba(127, 224, 152, 0.28);
+}
+button {
+  transition:
+    transform 0.14s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.16s ease,
+    border-color 0.16s ease,
+    color 0.16s ease,
+    box-shadow 0.16s ease;
+}
+button:not(:disabled):active {
+  transform: scale(0.97);
+}
+nav button {
+  transition:
+    transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.18s ease,
+    color 0.18s ease;
+}
+nav button:hover {
+  transform: translate3d(3px, 0, 0);
+}
+.fill {
+  transform-origin: left center;
+  animation: barGrowX 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.trend-fill {
+  transform-origin: bottom center;
+  animation: barGrowY 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.trend-col:nth-child(2n) .trend-fill {
+  animation-delay: 0.05s;
+}
+.trend-col:nth-child(3n) .trend-fill {
+  animation-delay: 0.1s;
+}
+.trend-col:hover .trend-fill {
+  filter: brightness(1.15);
+  box-shadow: 0 0 14px rgba(111, 214, 135, 0.45);
+}
+.overlay {
+  backdrop-filter: blur(6px);
+  animation: fadeIn 0.2s ease both;
+}
+.drawer {
+  animation: drawerSlide 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.chat-bubble {
+  animation: bubblePop 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.bts-panel {
+  animation: viewRise 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.pipeline-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.pipeline-step {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--soft-border);
+  background: var(--soft);
+  color: var(--soft-ink);
+  animation: pipePulse 1.6s ease-in-out infinite;
+}
+.pipeline-step:nth-child(2) {
+  animation-delay: 0.25s;
+}
+.pipeline-step:nth-child(3) {
+  animation-delay: 0.5s;
+}
+.pipeline-step:nth-child(4) {
+  animation-delay: 0.75s;
+}
+.theme-toggle svg {
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.theme-toggle:hover svg {
+  transform: rotate(22deg) scale(1.12);
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
 @media (max-width: 1080px) {
   .shell {
     grid-template-columns: 188px minmax(0, 1fr);

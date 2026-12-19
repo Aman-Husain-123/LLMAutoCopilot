@@ -600,6 +600,7 @@ export default function Page() {
               Connecting to the routing API…
             </div>
           )}
+          <div key={view} className="view-stage">
           {view === "Overview" && (
             <>
               <Heading
@@ -1103,6 +1104,7 @@ export default function Page() {
               )}
             </>
           )}
+          </div>
         </main>
       </div>
       {detailId && <Audit id={detailId} close={() => setDetailId("")} />}
@@ -1897,11 +1899,17 @@ function TestChatbot({
                 <div key={msg.id} className="chat-row assistant">
                   <div className="chat-bubble assistant">
                     {msg.pending ? (
-                      <div className="chat-pending">
-                        <RefreshCw size={15} className="spin" />
-                        <span>
-                          Routing prompt, running inference, and verifying…
-                        </span>
+                      <div>
+                        <div className="chat-pending">
+                          <RefreshCw size={15} className="spin" />
+                          <span>Running routing pipeline…</span>
+                        </div>
+                        <div className="pipeline-steps" aria-hidden="true">
+                          <span className="pipeline-step">1. Classify</span>
+                          <span className="pipeline-step">2. Select model</span>
+                          <span className="pipeline-step">3. Infer</span>
+                          <span className="pipeline-step">4. Verify</span>
+                        </div>
                       </div>
                     ) : msg.error ? (
                       <div className="notice error" role="alert">
