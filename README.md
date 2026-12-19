@@ -59,8 +59,9 @@ Sending every request to the largest, most expensive frontier model wastes compu
 | **Quality Verification** | Supports `strict` (inline check/correction before return), `background` (sampled durable worker queue), and `off` (format checks only). |
 | **Complete Audit Trail** | Tracks every request, routing decision, exclusion reason, policy version, individual model attempt, token count, and timing in SQLite. |
 | **Versioned Policy Editor** | View, edit, validate, and roll back routing policies atomically with optimistic concurrency (`expected_version`). |
-| **Interactive Console** | Next.js dashboard with Overview metrics, Playground, Request Log + JSON export, Model Registry, Policy Editor, Benchmarks, and **Dark / Light theme toggle** (persisted in `localStorage`). |
-| **Evaluation & Load Suite** | Includes smoke tests, 300-example grouped training corpus, deterministic synthetic benchmarks (1–1,000 prompts), calibration, feedback export, and live load testing. |
+| **Interactive Console** | Responsive Next.js dashboard (desktop, tablet, mobile) with **Test chatbot**, Overview + latency trend chart, Playground, searchable Request log + CSV/JSON export, Model Registry, Policy Editor, Benchmarks, and **Dark / Light theme toggle** (persisted in `localStorage`). |
+| **Per-Model Cost Estimates** | Optional `input_usd_per_million` and `output_usd_per_million` pricing per model to compute `estimated_token_cost_usd` on `/v1/stats`, `/v1/requests/{id}`, and the audit UI. |
+| **CI & Evaluation Suite** | GitHub Actions CI (`ruff`, `pytest`, `typecheck`, `next build`), smoke tests, 300-example grouped training corpus, deterministic synthetic benchmarks (1–1,000 prompts), calibration, feedback export, and live load testing. |
 
 ---
 
@@ -101,6 +102,7 @@ Implemented in [`autopilot/routing.py`](autopilot/routing.py):
 2. **Tier classification:**
    - **If `data/classifier.joblib` exists:** Runs the trained `scikit-learn` pipeline (`predict_proba`). If confidence `< minimum_confidence` (default `0.65`), routes conservatively **one tier higher** (`low_confidence_conservative_route`).
    - **Otherwise (`rules-v1` default):**
+     - `simple` — short prompts (`length < 150`, `0` complexity keywords, `< 2` constraint terms, `<= 4` options) route to `simple` even for `reasoning`, `creative`, or `summarization`
      - `complex` — task is `reasoning` or `creative`, ≥ 2 complexity keywords, or ≥ 5 constraint terms
      - `moderate` — task is `summarization`, length > 550 chars, ≥ 2 constraint terms, or > 4 options
      - `simple` — everything else
@@ -145,7 +147,8 @@ Every single model call is stored as a row in `attempts` with `model`, `provider
 
 - Response `accounting` includes all foreground calls completed before returning.
 - `GET /v1/requests/{id}` and `GET /v1/stats` include **both foreground and background worker calls**, plus an `as_of` timestamp and `complete` boolean flag.
-- Local Ollama requests record `provider_charge_usd: 0`. Cloud OpenAI requests record `provider_charge_usd: null` (token counts are tracked; billed dollars are not estimated from hardcoded pricing).
+- Local Ollama requests record `provider_charge_usd: 0`. Cloud OpenAI requests record `provider_charge_usd: null` (token counts are tracked; billed dollars are not fetched from OpenAI).
+- Optional `input_usd_per_million` and `output_usd_per_million` fields on each model compute `estimated_token_cost_usd` in `/v1/stats`, `/v1/requests/{id}`, and the audit/chatbot UI.
 - Optional `device_hour_usd` in the routing policy enables modeled local compute cost estimates.
 
 ### 5. Versioned Policy Management
@@ -314,9 +317,11 @@ All variables are read from `.env` by the backend (`autopilot/settings.py`).
 
 | Model | Rank | Context | `reasoning_effort` | Role |
 | --- | ---: | ---: | --- | --- |
-| `gpt-6-luna` | 1 | 32,768 | `none` | Fast candidate (`simple`) |
-| `gpt-6.2-sol` | 2 | 32,768 | `low` | Mid-tier candidate (`simple`, `moderate`) |
-| `gpt-6.3-astra` | 3 | 32,768 | `low` | **Reference model** (`simple`, `moderate`, `complex`) |
+| `gpt-5.4-nano` | 1 | 32,768 | *(default)* | Ultra-fast lightweight candidate (`simple`) |
+| `gpt-5.4-mini` | 2 | 32,768 | *(default)* | Fast low-cost candidate (`simple`, `moderate`) |
+| `gpt-6-luna` | 3 | 32,768 | `none` | Fast GPT-6 candidate (`simple`, `moderate`) |
+| `gpt-6.2-sol` | 4 | 32,768 | `low` | Mid-tier candidate (`simple`, `moderate`) |
+| `gpt-6.3-astra` | 5 | 32,768 | `low` | **Reference model** (`simple`, `moderate`, `complex`) |
 
 ### Local Ollama (`config/routing.yaml`)
 
@@ -326,7 +331,7 @@ All variables are read from `.env` by the backend (`autopilot/settings.py`).
 | `qwen3:1.7b` | 2 | 4,096 | Mid-tier candidate (`simple`, `moderate`) |
 | `qwen3:4b` | 3 | 4,096 | **Reference model** (`simple`, `moderate`, `complex`) |
 
-Adjust model IDs to match models your account/host has access to. Remember that **OpenAI's `max_output_tokens` budget includes reasoning tokens** (app max: `2048`).
+Adjust model IDs to match models your account/host has access to. Remember that **OpenAI's `max_output_tokens` budget includes reasoning tokens** (app max: `8192`).
 
 ---
 
@@ -383,14 +388,15 @@ curl -s http://127.0.0.1:8000/v1/completions \
 
 ## Dashboard Views
 
-Available at **http://127.0.0.1:3000** (includes a **Dark / Light theme toggle** in the top bar that remembers your choice and respects system preference):
+Available at **http://127.0.0.1:3000** (fully responsive across desktop, tablet, and mobile, with a **Dark / Light theme toggle** in the top bar that remembers your choice and respects system preference):
 
-1. **Overview** — Total requests, inference time, verification pass rate, p95/p50 latency, model distribution, quality checks by mode, benchmark summary strip, and recent requests.
-2. **Playground** — Send live prompts across any task type and verification mode and inspect the routed model, reasons, latency, and output immediately.
-3. **Request log** — Filter by task, model, mode, policy version, or time range; click any request to open the audit drawer with every inference attempt; export JSON (`autopilot-audit.json`).
-4. **Models** — View availability/readiness, context budget, priority rank, measured estimate, digest, and allowed tasks.
-5. **Routing policy** — Edit and save versioned routing policies with optimistic locking (`expected_version`) and inspect/restore prior versions.
-6. **Benchmarks** — Compare routing policies against the always-reference baseline using held-out evaluation reports.
+1. **Overview** — Total requests, inference time, verification pass rate, p95/p50 latency, model distribution, quality checks by mode, clickable **Recent latency trend** bar chart, benchmark summary strip, and recent requests.
+2. **Test chatbot** — Chat-style testing interface with starter prompt chips, inline task/verification/`max tokens` (`256`–`8192`) controls, live per-reply metric pills (model, tier, latency, tokens, estimated cost, verification, fallback), and an expandable **Behind the scenes** routing/attempts inspector.
+3. **Playground** — Send structured prompts across any task type and verification mode and inspect the routed model, reasons, latency, and output immediately.
+4. **Request log** — Filter by task, model, mode, policy version, time range, or live text search (ID, model, task, tier, verification); click any request to open the audit drawer with copy buttons, per-attempt usage, and feedback form; export **CSV** (`autopilot-audit.csv`) or **JSON** (`autopilot-audit.json`).
+5. **Models** — View availability/readiness, context budget, priority rank, measured estimate, digest, and allowed tasks.
+6. **Routing policy** — Edit and save versioned routing policies with optimistic locking (`expected_version`) and inspect/restore prior versions.
+7. **Benchmarks** — Compare routing policies against the always-reference baseline using held-out evaluation reports.
 
 ---
 
@@ -442,6 +448,7 @@ Rules-based routing remains the default because the prototype classifier exceede
 
 ```text
 PersonalProject/
+├── .github/workflows/ci.yml # GitHub Actions CI (ruff, pytest, typecheck, next build)
 ├── autopilot/
 │   ├── api.py             # FastAPI endpoints & middleware
 │   ├── contracts.py       # Pydantic request/response & error contracts
