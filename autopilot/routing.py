@@ -71,7 +71,9 @@ def classify(req, path):
             artifact["version"],
         )
     length, _, complex_words, constraints, _, options, _ = row["numbers"]
-    if (
+    if length < 150 and complex_words == 0 and constraints < 2 and options <= 4:
+        tier = "simple"
+    elif (
         req.task_type in {"reasoning", "creative"}
         or complex_words >= 2
         or constraints >= 5

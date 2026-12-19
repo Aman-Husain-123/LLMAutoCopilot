@@ -1,11 +1,13 @@
 reference_model: gpt-6.3-astra
 models:
-  - {id: gpt-6-luna, context: 32768, rank: 1, reasoning_effort: none}
-  - {id: gpt-6.2-sol, context: 32768, rank: 2, reasoning_effort: low}
-  - {id: gpt-6.3-astra, context: 32768, rank: 3, reasoning_effort: low}
+  - {id: gpt-5.4-nano, context: 32768, rank: 1}
+  - {id: gpt-5.4-mini, context: 32768, rank: 2}
+  - {id: gpt-6-luna, context: 32768, rank: 3, reasoning_effort: none}
+  - {id: gpt-6.2-sol, context: 32768, rank: 4, reasoning_effort: low}
+  - {id: gpt-6.3-astra, context: 32768, rank: 5, reasoning_effort: low}
 routes:
-  simple: [gpt-6-luna, gpt-6.2-sol, gpt-6.3-astra]
-  moderate: [gpt-6.2-sol, gpt-6.3-astra]
+  simple: [gpt-5.4-nano, gpt-5.4-mini, gpt-6-luna, gpt-6.2-sol, gpt-6.3-astra]
+  moderate: [gpt-5.4-mini, gpt-6-luna, gpt-6.2-sol, gpt-6.3-astra]
   complex: [gpt-6.3-astra]
 minimum_confidence: 0.65
 sample_rate: 0.10

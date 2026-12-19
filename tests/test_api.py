@@ -435,3 +435,17 @@ def test_estimated_token_cost_accounting(state):
     assert detail["accounting"]["estimated_token_cost_usd"] == expected
     stats = client.get("/v1/stats").json()
     assert stats["accounting"]["estimated_token_cost_usd"] == expected
+
+
+def test_rules_route_short_reasoning_to_simple(tmp_path):
+    from autopilot.contracts import Completion
+    from autopilot.routing import classify
+
+    missing = tmp_path / "no-classifier.joblib"
+    short = Completion(prompt="why is the sky blue?", task_type="reasoning")
+    assert classify(short, missing)[0] == "simple"
+    complex_req = Completion(
+        prompt="Compare tradeoffs and derive an optimal multi-step plan reconciling conflicting latency and cost constraints.",
+        task_type="reasoning",
+    )
+    assert classify(complex_req, missing)[0] == "complex"
