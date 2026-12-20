@@ -694,3 +694,21 @@ def test_multiprovider_dispatch_and_failover(tmp_path):
                 assert body["routing"]["fallback_reason"] == "openai_rate_limit"
 
     asyncio.run(run())
+
+
+def test_shadow_replay_compares_candidate_policy(state):
+    client, _, _ = state
+    send(client, verification_mode="off")
+    cfg = client.get("/v1/routing-config").json()["config"]
+    cfg["routes"]["simple"] = [MODELS[2]]
+    res = client.post(
+        "/v1/shadow/replay",
+        json={"candidate_config": cfg, "limit": 10},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["evaluated_count"] == 1
+    assert body["changed_count"] == 1
+    assert body["items"][0]["actual_model"] == MODELS[0]
+    assert body["items"][0]["candidate_model"] == MODELS[2]
+    assert body["items"][0]["changed"] is True

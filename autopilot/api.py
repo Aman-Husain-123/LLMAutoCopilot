@@ -14,9 +14,11 @@ from fastapi import FastAPI, Header, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from autopilot.contracts import ApiError, Completion, Feedback, UpdatePolicy
+from autopilot.contracts import ApiError, Completion, Feedback, ShadowReplay, UpdatePolicy
 from autopilot.db import DB, public_status, summarize_attempts
 from autopilot.provider import create_provider
+from autopilot.quality import messages_for
+from autopilot.routing import classify, eligible
 from autopilot.service import Service, error_body
 from autopilot.settings import Settings
 
@@ -333,6 +335,77 @@ def create_app(settings=None, provider=None):
                 for row in rows
                 if not approved or json.loads(row["details"])["approved"]
             ]
+        }
+
+    @app.post("/v1/shadow/replay")
+    async def shadow_replay(payload: ShadowReplay, request: Request):
+        installed = await request.app.state.service.installed()
+        where = "WHERE r.status='ok'"
+        args = []
+        if payload.task_type is not None:
+            where += " AND r.task=?"
+            args.append(payload.task_type)
+        with db.conn() as conn:
+            rows = conn.execute(
+                f"""SELECT r.id, r.task, r.tier, r.model, r.response, ri.payload AS retained_payload
+                FROM requests r
+                LEFT JOIN retained_inputs ri ON r.id=ri.request_id
+                {where} ORDER BY r.created DESC LIMIT ?""",
+                (*args, payload.limit),
+            ).fetchall()
+        items = []
+        actual_counts = Counter()
+        candidate_counts = Counter()
+        changed_count = 0
+        for row in rows:
+            actual_model = row["model"]
+            if actual_model:
+                actual_counts[actual_model] += 1
+            retained = json.loads(row["retained_payload"]) if row["retained_payload"] else None
+            if retained is not None:
+                req_obj = Completion.model_validate(retained)
+                msgs = messages_for(req_obj)
+                tier, conf, _ = classify(req_obj, settings.classifier)
+                source = "retained_prompt"
+            else:
+                req_obj = Completion(
+                    prompt="metadata-only replay placeholder",
+                    task_type=row["task"],
+                    required_fields=["value"] if row["task"] == "extraction" else [],
+                    labels=["ok"] if row["task"] == "classification" else [],
+                )
+                msgs = messages_for(req_obj)
+                tier = row["tier"] or "simple"
+                conf = None
+                source = "metadata_only"
+            candidates, route = eligible(
+                payload.candidate_config, installed, req_obj, msgs, tier, conf
+            )
+            candidate_model = candidates[0].id if candidates else None
+            if candidate_model:
+                candidate_counts[candidate_model] += 1
+            changed = candidate_model != actual_model
+            if changed:
+                changed_count += 1
+            items.append(
+                {
+                    "request_id": row["id"],
+                    "task_type": row["task"],
+                    "tier": tier,
+                    "actual_model": actual_model,
+                    "candidate_model": candidate_model,
+                    "changed": changed,
+                    "source": source,
+                    "reasons": route["reasons"],
+                    "exclusions": route["exclusions"],
+                }
+            )
+        return {
+            "evaluated_count": len(items),
+            "changed_count": changed_count,
+            "by_actual_model": dict(actual_counts),
+            "by_candidate_model": dict(candidate_counts),
+            "items": items,
         }
 
     @app.get("/v1/benchmark")

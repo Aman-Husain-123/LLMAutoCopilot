@@ -49,6 +49,14 @@ class UpdatePolicy(BaseModel):
     config: Policy
 
 
+class ShadowReplay(BaseModel):
+    candidate_config: Policy
+    limit: int = Field(default=25, ge=1, le=200)
+    task_type: Literal[
+        "extraction", "classification", "qa", "summarization", "reasoning", "creative"
+    ] | None = None
+
+
 class Feedback(BaseModel):
     request_id: str
     suggested_tier: Literal["simple", "moderate", "complex"] | None = None
