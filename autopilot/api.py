@@ -4,7 +4,7 @@ import logging
 import math
 import sqlite3
 import time
-from collections import Counter
+from collections import Counter, defaultdict, deque
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
@@ -38,6 +38,7 @@ def create_app(settings=None, provider=None):
             await local.close()
 
     app = FastAPI(title="LLM Cost Autopilot", version="1.0.0", lifespan=lifespan)
+    rate_windows = defaultdict(deque)
 
     @app.exception_handler(ApiError)
     async def api_error(_request, error):
@@ -108,6 +109,30 @@ def create_app(settings=None, provider=None):
                     request,
                     ApiError(401, "unauthorized", "Valid API key required."),
                 )
+        if settings.rate_limit_per_minute > 0 and request.url.path in {
+            "/v1/completions",
+            "/v1/completions/stream",
+        }:
+            client_id = (
+                request.headers.get("x-api-key")
+                or request.headers.get("authorization")
+                or (request.client.host if request.client else "unknown")
+            )
+            now = time.monotonic()
+            bucket = rate_windows[client_id]
+            while bucket and now - bucket[0] >= 60.0:
+                bucket.popleft()
+            if len(bucket) >= settings.rate_limit_per_minute:
+                return await api_error(
+                    request,
+                    ApiError(
+                        429,
+                        "rate_limited",
+                        f"Rate limit of {settings.rate_limit_per_minute} requests/minute exceeded.",
+                        True,
+                    ),
+                )
+            bucket.append(now)
         if request.method in {"POST", "PUT", "PATCH"}:
             size = 0
             chunks = []

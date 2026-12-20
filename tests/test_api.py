@@ -846,3 +846,40 @@ def test_multiturn_history_forwarded_to_provider(state):
     assert roles == ["system", "user", "assistant", "user"]
     assert captured[0][1]["content"] == "Hey my name is Aman."
     assert captured[0][3]["content"] == "What is my name?"
+
+
+def test_per_key_rate_limit_returns_429(tmp_path):
+    from fastapi.testclient import TestClient
+
+    fake = FakeProvider()
+    settings = Settings(
+        db=tmp_path / "ratelimit.db",
+        classifier=tmp_path / "missing",
+        rate_limit_per_minute=2,
+    )
+    with TestClient(create_app(settings, fake)) as client:
+        req = PROMPT | {"verification_mode": "off"}
+        assert (
+            client.post(
+                "/v1/completions", json=req, headers={"X-API-Key": "tenant-a"}
+            ).status_code
+            == 200
+        )
+        assert (
+            client.post(
+                "/v1/completions", json=req, headers={"X-API-Key": "tenant-a"}
+            ).status_code
+            == 200
+        )
+        blocked = client.post(
+            "/v1/completions", json=req, headers={"X-API-Key": "tenant-a"}
+        )
+        assert blocked.status_code == 429
+        assert blocked.json()["error"]["code"] == "rate_limited"
+        # Different tenant key has its own independent window.
+        assert (
+            client.post(
+                "/v1/completions", json=req, headers={"X-API-Key": "tenant-b"}
+            ).status_code
+            == 200
+        )
