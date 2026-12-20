@@ -311,7 +311,10 @@ All variables are read from `.env` by the backend (`autopilot/settings.py`).
 | `MAX_CONCURRENCY` | `1` (`ollama`) / `8` (`openai`) | Max concurrent inference slots shared by API and worker. |
 | `MODELS_CACHE_TTL_SECONDS` | `60` | TTL cache for provider `/models` registry lookups (`0` disables caching). |
 | `RESPONSE_CACHE_TTL_SECONDS` | `0` | Exact-match response cache TTL in seconds (`0` disables caching; skips provider calls on repeated non-background prompts). |
+| `DAILY_BUDGET_USD` | *(empty)* | Optional rolling 24h spend cap in USD based on per-model token pricing (`429 budget_exceeded`). |
+| `RATE_LIMIT_PER_MINUTE` | `0` | Optional sliding-window rate limit per caller key/IP per minute (`0` disables; `429 rate_limited`). |
 | `AUTOPILOT_API_KEY` | *(empty)* | Optional API key protecting `/v1/*` routes (`Authorization: Bearer` or `X-API-Key`). Forwarded server-side by the Next.js proxy. |
+| `AUTOPILOT_ADMIN_KEY` | *(empty)* | Optional admin API key required for `PUT /v1/routing-config` (separates policy admin from caller keys). |
 
 ---
 
@@ -348,7 +351,8 @@ Adjust model IDs to match models your account/host has access to. Remember that 
 | `GET` | `/health/live` | Liveness probe (no inference). |
 | `GET` | `/health/ready` | Checks DB readiness and live provider model availability (bypasses registry cache). |
 | `GET` | `/metrics` | Prometheus `text/plain; version=0.0.4` metrics exposition for Grafana/Datadog. |
-| `POST` | `/v1/completions` | Route and answer a prompt. Supports `Idempotency-Key`, exact cache hits (`cache_hit`), and automatic failover (`fallback_reason`). |
+| `POST` | `/v1/completions` | Route and answer a prompt. Supports `Idempotency-Key`, multi-turn `history`, base64 `images` (`detail: "low"`), exact cache hits (`cache_hit`), and failover (`fallback_reason`). |
+| `POST` | `/v1/completions/stream` | Stream a completion over Server-Sent Events (`routing`, `delta`, `done`, `error`). |
 | `POST` | `/v1/shadow/replay` | Dry-run compare a candidate policy against recent requests (zero extra LLM calls). |
 | `GET` | `/v1/models` | List configured models, availability, digests, context limits, and reference flag. |
 | `GET` | `/v1/requests` | Filterable request list (`limit`, `task`, `version`, `model`, `mode`, `start`, `end`). |

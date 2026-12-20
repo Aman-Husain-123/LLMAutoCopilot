@@ -49,3 +49,31 @@ The [benchmark manifest](../evidence/benchmark.json) contains complete policy me
 | Ollama smoke suite | 30 successful calls across three local models; see the [smoke evidence](../evidence/smoke.json) |
 | Frontend | Production Next.js build and desktop/mobile Playwright scenarios passed |
 | Docker | Docker Compose CLI accepted the configuration. Container execution requires a Docker engine. |
+
+## OpenAI & V2 Enhancements
+
+All features below are implemented, verified with `ruff`, `pytest` (**52 passed**), `tsc --noEmit`, and Docker Compose (`compose.openai.yaml`), and pushed to `main`:
+
+| Feature | Summary |
+| --- | --- |
+| **Multi-provider routing & failover** | `MultiProvider` adapter + optional per-model `provider` field (`openai` / `ollama`) + `fallback_reason` on automatic failover |
+| **Decoupled `judge_model` & adaptive sampling** | Separate judge model from reference model; adaptive sampling ramps up on policy warmup / failure spikes (`>= 10%`) and tapers down on stable routes |
+| **Shadow-mode policy replay** | `POST /v1/shadow/replay` dry-runs any candidate policy against recent traffic (exposed in the Routing policy UI with a live diff table) |
+| **Exact response caching** | Opt-in SHA-256 cache (`RESPONSE_CACHE_TTL_SECONDS`, includes `history`) returning `cache_hit: true` with zero provider calls |
+| **Prometheus metrics** | `GET /metrics` exposition endpoint (`text/plain; version=0.0.4`) with counts, tokens, latency percentiles, and per-model breakdowns |
+| **Security & FinOps guardrails** | `AUTOPILOT_API_KEY` (caller), `AUTOPILOT_ADMIN_KEY` (RBAC on `PUT /v1/routing-config`), `RATE_LIMIT_PER_MINUTE` (sliding window per key/IP), `DAILY_BUDGET_USD` (rolling 24h cap), and per-model token pricing (`estimated_token_cost_usd` across mixed policy versions) |
+| **Background purge & read-only stats** | `db.purge()` moved from `GET /v1/stats` to a periodic 60s task in `autopilot/worker.py` |
+| **Streaming SSE** | `POST /v1/completions/stream` emits `routing`, `delta`, and `done` events over `text/event-stream` |
+| **Multi-turn memory** | Optional `history` turns forwarded to providers **and** `judge_messages()`; wired into **Test chatbot** |
+| **Multimodal image input** | Up to 4 base64 data URLs (`png`, `jpeg`, `webp`, `gif`) mapped to OpenAI `input_image` (`detail: "low"` for lower token usage), 8 MiB cap on image requests, and **Attach image** previews in **Test chatbot** |
+| **UI & CI** | Framer Motion + glassmorphism cyber-aurora redesign (Light/Dark + responsive), **Test chatbot** (defaults to `verification off`), CSV/JSON export, copy actions, latency trend chart, request search, and GitHub Actions CI (`ruff`, `pytest`, `typecheck`, `next build`, Playwright E2E) |
+
+### Measured OpenAI Benchmark (`evidence/benchmark.openai.json`)
+
+50 held-out synthetic prompt pairs across `classification`, `extraction`, `qa`, and `reasoning` against `gpt-6.3-astra` (0 errors across all 150 runs):
+
+| Policy | Total inference time | Exact pass rate | p95 latency | Time reduction | Quality gap |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Always run `gpt-6.3-astra` | 85.28 s | **100%** | 2.21 s | — | — |
+| **Static routing (`rules-v1`)** | **46.70 s** | **94%** | **1.52 s** | **-45.2%** | -6 pp |
+| **ML routing** | **67.60 s** | **100%** | 2.45 s | **-20.7%** | **0.0 pp** |
