@@ -734,3 +734,15 @@ def test_response_cache_hit_skips_provider(tmp_path):
         assert second.json()["cache_hit"] is True
         assert second.json()["content"] == first.json()["content"]
         assert len(fake.calls) == calls_after_first
+
+
+def test_prometheus_metrics_endpoint(state):
+    client, _, _ = state
+    send(client, verification_mode="off")
+    res = client.get("/metrics")
+    assert res.status_code == 200
+    assert "text/plain" in res.headers["content-type"]
+    body = res.text
+    assert 'autopilot_requests_total{status="ok"} 1' in body
+    assert "autopilot_attempts_total 1" in body
+    assert f'autopilot_model_requests_total{{model="{MODELS[0]}"}} 1' in body

@@ -12,7 +12,7 @@ from uuid import uuid4
 
 from fastapi import FastAPI, Header, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 
 from autopilot.contracts import ApiError, Completion, Feedback, ShadowReplay, UpdatePolicy
 from autopilot.db import DB, public_status, summarize_attempts
@@ -407,6 +407,58 @@ def create_app(settings=None, provider=None):
             "by_candidate_model": dict(candidate_counts),
             "items": items,
         }
+
+    @app.get("/metrics", response_class=PlainTextResponse)
+    def metrics():
+        data = stats()
+        lines = [
+            "# HELP autopilot_requests_total Total recorded requests.",
+            "# TYPE autopilot_requests_total gauge",
+            f'autopilot_requests_total{{status="ok"}} {data["successful"]}',
+            f'autopilot_requests_total{{status="error"}} {data["errors"]}',
+            "# HELP autopilot_attempts_total Total inference attempts recorded.",
+            "# TYPE autopilot_attempts_total gauge",
+            f'autopilot_attempts_total {data["accounting"]["attempts"]}',
+            "# HELP autopilot_inference_ms_total Total inference time in milliseconds.",
+            "# TYPE autopilot_inference_ms_total gauge",
+            f'autopilot_inference_ms_total {data["accounting"]["inference_ms"]}',
+            "# HELP autopilot_tokens_total Total reported tokens.",
+            "# TYPE autopilot_tokens_total gauge",
+            f'autopilot_tokens_total{{type="input"}} {data["accounting"]["input_tokens"]}',
+            f'autopilot_tokens_total{{type="output"}} {data["accounting"]["output_tokens"]}',
+            "# HELP autopilot_fallbacks_total Total fallback escalations.",
+            "# TYPE autopilot_fallbacks_total gauge",
+            f'autopilot_fallbacks_total {data["fallbacks"]}',
+            "# HELP autopilot_corrections_total Total strict corrections.",
+            "# TYPE autopilot_corrections_total gauge",
+            f'autopilot_corrections_total {data["corrections"]}',
+        ]
+        if data["p50_ms"] is not None:
+            lines.extend(
+                [
+                    "# HELP autopilot_latency_p50_ms Median request latency in ms.",
+                    "# TYPE autopilot_latency_p50_ms gauge",
+                    f'autopilot_latency_p50_ms {data["p50_ms"]}',
+                ]
+            )
+        if data["p95_ms"] is not None:
+            lines.extend(
+                [
+                    "# HELP autopilot_latency_p95_ms 95th percentile request latency in ms.",
+                    "# TYPE autopilot_latency_p95_ms gauge",
+                    f'autopilot_latency_p95_ms {data["p95_ms"]}',
+                ]
+            )
+        for model_id, total in sorted(data["models"].items()):
+            escaped = model_id.replace("\\", "\\\\").replace('"', '\\"')
+            lines.append(f'autopilot_model_requests_total{{model="{escaped}"}} {total}')
+        for ver_status, total in sorted(data["verification"].items()):
+            escaped = ver_status.replace("\\", "\\\\").replace('"', '\\"')
+            lines.append(f'autopilot_verification_total{{status="{escaped}"}} {total}')
+        return PlainTextResponse(
+            "\n".join(lines) + "\n",
+            media_type="text/plain; version=0.0.4; charset=utf-8",
+        )
 
     @app.get("/v1/benchmark")
     def benchmark():
