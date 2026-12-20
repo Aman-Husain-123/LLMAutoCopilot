@@ -531,3 +531,4 @@ PersonalProject/
 - [`docs/06-dashboard-operations.md`](docs/06-dashboard-operations.md) — Dashboard operations
 - [`docs/07-roadmap.md`](docs/07-roadmap.md) — Roadmap
 - [`docs/08-delivery.md`](docs/08-delivery.md) — Delivery & verification record
+- [`docs/09-changelog.md`](docs/09-changelog.md) — Complete changelog, loopholes fixed & performance gains
