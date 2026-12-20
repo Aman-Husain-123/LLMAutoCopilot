@@ -17,6 +17,7 @@ import {
   FlaskConical,
   Gauge,
   GitFork,
+  ImagePlus,
   Layers3,
   LayoutDashboard,
   ListFilter,
@@ -1928,6 +1929,7 @@ function TestChatbot({
   const [taskType, setTaskType] = useState("qa");
   const [mode, setMode] = useState("strict");
   const [maxTokens, setMaxTokens] = useState(1024);
+  const [images, setImages] = useState<string[]>([]);
   const [options, setOptions] = useState("order_id, vendor, total");
   const [labels, setLabels] = useState("billing, technical, account");
   const [busy, setBusy] = useState(false);
@@ -1971,11 +1973,13 @@ function TestChatbot({
     const payload: Record<string, unknown> = {
       prompt: text,
       history,
+      images,
       task_type: chosenTask,
       verification_mode: mode,
       max_output_tokens: chosenTask === "reasoning" ? Math.max(maxTokens, 4096) : maxTokens,
       timeout_seconds: 120,
     };
+    setImages([]);
     if (chosenTask === "extraction") {
       payload.required_fields = options
         .split(",")
@@ -2402,7 +2406,80 @@ function TestChatbot({
                 onChange={(e) => setLabels(e.target.value)}
               />
             )}
+            <label
+              className="secondary"
+              style={{ cursor: "pointer", minHeight: 32, padding: "5px 9px" }}
+              title="Attach image (PNG, JPEG, WEBP, GIF)"
+            >
+              <ImagePlus size={14} /> Attach image
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                multiple
+                style={{ display: "none" }}
+                onChange={(e) => {
+                  const files = Array.from(e.target.files ?? []).slice(0, 4);
+                  for (const file of files) {
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                      if (typeof reader.result === "string") {
+                        setImages((prev) =>
+                          prev.length < 4 ? [...prev, reader.result as string] : prev,
+                        );
+                      }
+                    };
+                    reader.readAsDataURL(file);
+                  }
+                  e.target.value = "";
+                }}
+              />
+            </label>
           </div>
+          {images.length > 0 && (
+            <div className="actions" style={{ gap: 8 }}>
+              {images.map((src, idx) => (
+                <div
+                  key={idx}
+                  style={{
+                    position: "relative",
+                    display: "inline-flex",
+                    border: "1px solid var(--line)",
+                    borderRadius: 8,
+                    overflow: "hidden",
+                  }}
+                >
+                  <img
+                    src={src}
+                    alt={`Attachment ${idx + 1}`}
+                    style={{ width: 52, height: 52, objectFit: "cover" }}
+                  />
+                  <button
+                    type="button"
+                    aria-label={`Remove attachment ${idx + 1}`}
+                    onClick={() =>
+                      setImages((prev) => prev.filter((_, i) => i !== idx))
+                    }
+                    style={{
+                      position: "absolute",
+                      top: 2,
+                      right: 2,
+                      border: 0,
+                      borderRadius: "50%",
+                      width: 18,
+                      height: 18,
+                      display: "grid",
+                      placeItems: "center",
+                      background: "rgba(0,0,0,0.7)",
+                      color: "#fff",
+                      padding: 0,
+                    }}
+                  >
+                    <X size={11} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
           <div className="chat-input-row">
             <textarea
               aria-label="Test prompt"

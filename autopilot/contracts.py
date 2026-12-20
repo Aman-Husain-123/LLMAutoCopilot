@@ -15,6 +15,7 @@ class Completion(BaseModel):
     model_config = ConfigDict(extra="forbid")
     prompt: str = Field(min_length=1, max_length=65536)
     history: list[ChatTurn] = Field(default_factory=list, max_length=20)
+    images: list[str] = Field(default_factory=list, max_length=4)
     task_type: Literal[
         "extraction", "classification", "qa", "summarization", "reasoning", "creative"
     ]
@@ -30,6 +31,23 @@ class Completion(BaseModel):
         if not value.strip():
             raise ValueError("Prompt cannot be blank")
         return value
+
+    @field_validator("images")
+    @classmethod
+    def valid_images(cls, values):
+        allowed = (
+            "data:image/png;base64,",
+            "data:image/jpeg;base64,",
+            "data:image/jpg;base64,",
+            "data:image/webp;base64,",
+            "data:image/gif;base64,",
+        )
+        for item in values:
+            if not isinstance(item, str) or not item.startswith(allowed):
+                raise ValueError(
+                    "Images must be base64 data URLs (png, jpeg, webp, or gif)"
+                )
+        return values
 
     @model_validator(mode="after")
     def required_options(self):

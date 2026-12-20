@@ -47,10 +47,13 @@ def messages_for(req):
         {"role": turn.role, "content": turn.content}
         for turn in getattr(req, "history", [])
     ]
+    user_msg = {"role": "user", "content": req.prompt}
+    if getattr(req, "images", None):
+        user_msg["images"] = list(req.images)
     return [
         {"role": "system", "content": instructions},
         *turns,
-        {"role": "user", "content": req.prompt},
+        user_msg,
     ]
 
 

@@ -93,8 +93,15 @@ def classify(req, path):
 
 def fits(model, messages, output_budget):
     # Byte count plus per-message overhead is deliberately conservative for a mixed-input API.
+    image_tokens = sum(len(m.get("images") or []) * 512 for m in messages)
     return (
-        128 + sum(32 + len(m["content"].encode()) for m in messages) + output_budget
+        128
+        + sum(
+            32 + len((m["content"] if isinstance(m["content"], str) else "").encode())
+            for m in messages
+        )
+        + image_tokens
+        + output_budget
         <= model.context
     )
 

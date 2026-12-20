@@ -883,3 +883,37 @@ def test_per_key_rate_limit_returns_429(tmp_path):
             ).status_code
             == 200
         )
+
+
+def test_multimodal_image_input_validation_and_forwarding(state):
+    client, fake, _ = state
+    captured = []
+    original = fake.send_request
+
+    async def spy(model, messages, max_tokens, seconds, schema=None):
+        captured.append(messages)
+        return await original(model, messages, max_tokens, seconds, schema)
+
+    fake.send_request = spy
+    valid_img = "data:image/png;base64,iVBORw0KGgo="
+    bad = client.post(
+        "/v1/completions",
+        json={
+            "prompt": "Describe this image.",
+            "task_type": "qa",
+            "verification_mode": "off",
+            "images": ["https://evil.example/ssrf.png"],
+        },
+    )
+    assert bad.status_code == 422
+    ok = client.post(
+        "/v1/completions",
+        json={
+            "prompt": "Describe this image.",
+            "task_type": "qa",
+            "verification_mode": "off",
+            "images": [valid_img],
+        },
+    )
+    assert ok.status_code == 200
+    assert captured[-1][-1]["images"] == [valid_img]

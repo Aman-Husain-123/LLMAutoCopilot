@@ -136,15 +136,32 @@ def create_app(settings=None, provider=None):
         if request.method in {"POST", "PUT", "PATCH"}:
             size = 0
             chunks = []
+            max_bytes = 8 * 1024 * 1024 if request.url.path in {
+                "/v1/completions",
+                "/v1/completions/stream",
+            } else 65536
             async for chunk in request.stream():
                 size += len(chunk)
-                if size > 65536:
+                if size > max_bytes:
                     return await api_error(
                         request,
-                        ApiError(413, "body_too_large", "Request exceeds 64 KiB."),
+                        ApiError(
+                            413,
+                            "body_too_large",
+                            "Request exceeds size limit.",
+                        ),
                     )
                 chunks.append(chunk)
             request._body = b"".join(chunks)
+            if (
+                request.url.path in {"/v1/completions", "/v1/completions/stream"}
+                and size > 65536
+                and b'"images"' not in request._body
+            ):
+                return await api_error(
+                    request,
+                    ApiError(413, "body_too_large", "Request exceeds 64 KiB."),
+                )
         return await call_next(request)
 
     @app.get("/health/live")

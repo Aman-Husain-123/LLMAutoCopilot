@@ -162,9 +162,27 @@ class OpenAI:
             ) from exc
 
     async def send_request(self, model, messages, max_tokens, seconds, schema=None):
+        formatted_input = []
+        for msg in messages:
+            images = msg.get("images")
+            if images:
+                formatted_input.append(
+                    {
+                        "role": msg["role"],
+                        "content": [
+                            {"type": "input_text", "text": msg["content"]},
+                            *[
+                                {"type": "input_image", "image_url": url}
+                                for url in images
+                            ],
+                        ],
+                    }
+                )
+            else:
+                formatted_input.append({"role": msg["role"], "content": msg["content"]})
         body = {
             "model": model.id,
-            "input": messages,
+            "input": formatted_input,
             "max_output_tokens": max_tokens,
             "stream": False,
             "store": False,
