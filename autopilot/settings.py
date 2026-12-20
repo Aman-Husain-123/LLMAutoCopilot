@@ -92,6 +92,7 @@ class Settings:
     models_cache_ttl: float = 60.0
     api_key: str = field(default="", repr=False)
     response_cache_ttl: int = 0
+    daily_budget_usd: float | None = None
 
     def __post_init__(self):
         if self.provider not in {"ollama", "openai"}:
@@ -104,12 +105,15 @@ class Settings:
             raise ValueError("MODELS_CACHE_TTL_SECONDS must be non-negative")
         if self.response_cache_ttl < 0:
             raise ValueError("RESPONSE_CACHE_TTL_SECONDS must be non-negative")
+        if self.daily_budget_usd is not None and self.daily_budget_usd < 0:
+            raise ValueError("DAILY_BUDGET_USD must be non-negative")
 
     @classmethod
     def from_env(cls):
         load_dotenv()
         provider = os.getenv("LLM_PROVIDER", "ollama").strip().lower()
         default_concurrency = "8" if provider == "openai" else "1"
+        raw_budget = (os.getenv("DAILY_BUDGET_USD") or "").strip()
         return cls(
             Path(os.getenv("DATABASE_PATH", "data/autopilot.db")),
             Path(
@@ -132,6 +136,7 @@ class Settings:
             max(0.0, float(os.getenv("MODELS_CACHE_TTL_SECONDS") or "60")),
             os.getenv("AUTOPILOT_API_KEY", "").strip(),
             max(0, int(os.getenv("RESPONSE_CACHE_TTL_SECONDS") or "0")),
+            float(raw_budget) if raw_budget else None,
         )
 
     def seed(self):

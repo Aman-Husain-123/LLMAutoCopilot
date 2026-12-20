@@ -746,3 +746,31 @@ def test_prometheus_metrics_endpoint(state):
     assert 'autopilot_requests_total{status="ok"} 1' in body
     assert "autopilot_attempts_total 1" in body
     assert f'autopilot_model_requests_total{{model="{MODELS[0]}"}} 1' in body
+
+
+def test_daily_budget_cap_blocks_requests(tmp_path):
+    from fastapi.testclient import TestClient
+
+    fake = FakeProvider()
+    settings = Settings(
+        db=tmp_path / "budget.db",
+        classifier=tmp_path / "missing",
+        daily_budget_usd=0.00001,
+    )
+    with TestClient(create_app(settings, fake)) as client:
+        cfg = client.get("/v1/routing-config").json()["config"]
+        for m in cfg["models"]:
+            m["input_usd_per_million"] = 10.0
+            m["output_usd_per_million"] = 10.0
+        assert client.put(
+            "/v1/routing-config", json={"expected_version": 1, "config": cfg}
+        ).is_success
+        first = client.post(
+            "/v1/completions", json=PROMPT | {"verification_mode": "off"}
+        )
+        assert first.status_code == 200
+        blocked = client.post(
+            "/v1/completions", json=PROMPT | {"verification_mode": "off"}
+        )
+        assert blocked.status_code == 429
+        assert blocked.json()["error"]["code"] == "budget_exceeded"

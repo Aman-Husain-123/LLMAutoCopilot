@@ -214,8 +214,7 @@ def create_app(settings=None, provider=None):
         mode: str | None = None,
     ):
         where, args = filters(start, end, task, version, model, mode)
-        with db.conn(True) as conn:
-            db.purge(conn, time.time())
+        with db.conn() as conn:
             rows = conn.execute(
                 f"""SELECT r.*, j.state AS job_state, j.result AS job_result FROM requests r
                 LEFT JOIN jobs j ON r.id=j.request_id {where}""",

@@ -160,6 +160,29 @@ class Service:
                 "Background verification needs short-lived content storage.",
             )
         version, policy = self.db.policy()
+        if self.settings.daily_budget_usd is not None:
+            since = time.time() - 86400
+            with self.db.conn() as conn:
+                day_attempts = conn.execute(
+                    """SELECT a.*, r.version FROM attempts a
+                    JOIN requests r ON a.request_id=r.id
+                    WHERE r.created>=?""",
+                    (since,),
+                ).fetchall()
+            versions_used = {row["version"] for row in day_attempts}
+            models_by_version = {
+                v: {m.id: m for m in self.db.policy(v)[1].models} for v in versions_used
+            }
+            spent = summarize_attempts(
+                day_attempts, None, models_by_version=models_by_version
+            )["estimated_token_cost_usd"]
+            if spent is not None and spent >= self.settings.daily_budget_usd:
+                raise ApiError(
+                    429,
+                    "budget_exceeded",
+                    f"Daily estimated token budget (${self.settings.daily_budget_usd:.4f}) reached.",
+                    True,
+                )
         ttl = self.settings.response_cache_ttl
         cache_key = (
             self._cache_key(version, req)
