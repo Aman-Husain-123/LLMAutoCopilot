@@ -73,11 +73,37 @@ def create_app(settings=None, provider=None):
 
     @app.middleware("http")
     async def limit_body(request, call_next):
-        if settings.api_key and request.url.path.startswith("/v1/"):
+        if (settings.api_key or settings.admin_api_key) and request.url.path.startswith(
+            "/v1/"
+        ):
             auth = request.headers.get("authorization", "")
             bearer = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
             supplied = request.headers.get("x-api-key", "").strip() or bearer
-            if not supplied or not hmac.compare_digest(supplied, settings.api_key):
+            is_admin = bool(
+                settings.admin_api_key
+                and supplied
+                and hmac.compare_digest(supplied, settings.admin_api_key)
+            )
+            is_caller = bool(
+                settings.api_key
+                and supplied
+                and hmac.compare_digest(supplied, settings.api_key)
+            )
+            needs_admin = (
+                bool(settings.admin_api_key)
+                and request.method == "PUT"
+                and request.url.path == "/v1/routing-config"
+            )
+            if needs_admin and not is_admin:
+                return await api_error(
+                    request,
+                    ApiError(
+                        403 if is_caller else 401,
+                        "forbidden" if is_caller else "unauthorized",
+                        "Admin API key required for policy updates.",
+                    ),
+                )
+            if settings.api_key and not (is_caller or is_admin):
                 return await api_error(
                     request,
                     ApiError(401, "unauthorized", "Valid API key required."),

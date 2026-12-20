@@ -93,6 +93,7 @@ class Settings:
     api_key: str = field(default="", repr=False)
     response_cache_ttl: int = 0
     daily_budget_usd: float | None = None
+    admin_api_key: str = field(default="", repr=False)
 
     def __post_init__(self):
         if self.provider not in {"ollama", "openai"}:
@@ -137,6 +138,7 @@ class Settings:
             os.getenv("AUTOPILOT_API_KEY", "").strip(),
             max(0, int(os.getenv("RESPONSE_CACHE_TTL_SECONDS") or "0")),
             float(raw_budget) if raw_budget else None,
+            os.getenv("AUTOPILOT_ADMIN_KEY", "").strip(),
         )
 
     def seed(self):

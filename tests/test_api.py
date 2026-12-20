@@ -774,3 +774,33 @@ def test_daily_budget_cap_blocks_requests(tmp_path):
         )
         assert blocked.status_code == 429
         assert blocked.json()["error"]["code"] == "budget_exceeded"
+
+
+def test_rbac_admin_key_protects_policy_updates(tmp_path):
+    from fastapi.testclient import TestClient
+
+    fake = FakeProvider()
+    settings = Settings(
+        db=tmp_path / "rbac.db",
+        classifier=tmp_path / "missing",
+        api_key="caller-key",
+        admin_api_key="admin-key",
+    )
+    with TestClient(create_app(settings, fake)) as client:
+        cfg = client.get("/v1/routing-config", headers={"X-API-Key": "caller-key"}).json()["config"]
+        assert (
+            client.put(
+                "/v1/routing-config",
+                headers={"X-API-Key": "caller-key"},
+                json={"expected_version": 1, "config": cfg},
+            ).status_code
+            == 403
+        )
+        assert (
+            client.put(
+                "/v1/routing-config",
+                headers={"X-API-Key": "admin-key"},
+                json={"expected_version": 1, "config": cfg},
+            ).status_code
+            == 200
+        )
