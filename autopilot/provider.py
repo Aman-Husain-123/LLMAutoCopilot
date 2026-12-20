@@ -221,6 +221,43 @@ class OpenAI:
         await self.client.aclose()
 
 
+class MultiProvider:
+    def __init__(self, default_name, providers):
+        if default_name not in providers:
+            raise ValueError("default_name must be present in providers")
+        self.name = default_name
+        self.providers = dict(providers)
+
+    async def installed(self):
+        merged = {}
+        last_error = None
+        for name, adapter in self.providers.items():
+            try:
+                found = await adapter.installed()
+                for model_id, info in found.items():
+                    merged[model_id] = dict(info) | {"provider": name}
+            except ApiError as exc:
+                last_error = exc
+        if not merged and last_error is not None:
+            raise last_error
+        return merged
+
+    async def send_request(self, model, messages, max_tokens, seconds, schema=None):
+        target_name = getattr(model, "provider", None) or self.name
+        adapter = self.providers.get(target_name)
+        if adapter is None:
+            raise ApiError(
+                503,
+                "provider_unavailable",
+                f"Provider '{target_name}' is not configured.",
+            )
+        return await adapter.send_request(model, messages, max_tokens, seconds, schema)
+
+    async def close(self):
+        for adapter in self.providers.values():
+            await adapter.close()
+
+
 def create_provider(settings):
     if settings.provider == "openai":
         return OpenAI(settings.openai_api_key, settings.openai_base_url)

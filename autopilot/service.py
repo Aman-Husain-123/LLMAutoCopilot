@@ -220,6 +220,7 @@ class Service:
             (m for m in candidates if m.rank > chosen.rank), key=lambda m: m.rank
         )
         failure = None
+        fallback_reason = None
         for index, model in enumerate([chosen, *stronger[:1]]):
             digest = installed[model.id].get("digest")
             try:
@@ -240,6 +241,7 @@ class Service:
                 break
             except ApiError as exc:
                 failure = exc
+                fallback_reason = exc.code
                 if exc.status == 504:
                     raise
         else:
@@ -325,7 +327,7 @@ class Service:
                 "request_id": request_id,
                 "answer_id": answer_id,
                 "model": {
-                    "provider": self.provider.name,
+                    "provider": model.provider or self.provider.name,
                     "id": model.id,
                     "digest": installed[model.id].get("digest"),
                 },
@@ -334,6 +336,7 @@ class Service:
                     "policy_version": version,
                     "classifier_version": classifier_version,
                     "fallback_used": index > 0,
+                    "fallback_reason": fallback_reason if index > 0 else None,
                     "initial_model": chosen.id,
                 },
                 "usage": {

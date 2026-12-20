@@ -14,6 +14,7 @@ TIERS = ("simple", "moderate", "complex")
 class Model(BaseModel):
     model_config = ConfigDict(extra="forbid")
     id: str = Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,99}$")
+    provider: Literal["ollama", "openai"] | None = None
     context: int = Field(ge=1024, le=131072)
     rank: int = Field(ge=1)
     tasks: list[str] = Field(default_factory=lambda: list(TASKS))

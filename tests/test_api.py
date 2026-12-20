@@ -641,3 +641,56 @@ def test_decoupled_judge_model_and_adaptive_sampling(state):
     rate, reason = service.effective_sample_rate(policy, version, "qa")
     assert rate == 1.0
     assert reason == "new_policy_warmup"
+
+
+def test_multiprovider_dispatch_and_failover(tmp_path):
+    from autopilot.provider import MultiProvider
+
+    class RateLimitedProvider(FakeProvider):
+        name = "openai"
+
+        async def installed(self):
+            return {MODELS[0]: {"digest": "oai-1"}}
+
+        async def send_request(self, model, messages, max_tokens, seconds, schema=None):
+            raise ApiError(429, "openai_rate_limit", "Rate limit exceeded.", True)
+
+    class LocalBackupProvider(FakeProvider):
+        name = "ollama"
+
+        async def installed(self):
+            return {MODELS[1]: {"digest": "loc-1"}, MODELS[2]: {"digest": "loc-2"}}
+
+    multi = MultiProvider(
+        "openai",
+        {"openai": RateLimitedProvider(), "ollama": LocalBackupProvider()},
+    )
+    settings = Settings(db=tmp_path / "multi.db", classifier=tmp_path / "missing")
+    app = create_app(settings, multi)
+
+    async def run():
+        async with app.router.lifespan_context(app):
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(
+                transport=transport, base_url="http://fixture"
+            ) as client:
+                cfg = (await client.get("/v1/routing-config")).json()
+                cfg["config"]["models"][0]["provider"] = "openai"
+                cfg["config"]["models"][1]["provider"] = "ollama"
+                cfg["config"]["models"][2]["provider"] = "ollama"
+                assert (
+                    await client.put(
+                        "/v1/routing-config",
+                        json={"expected_version": 1, "config": cfg["config"]},
+                    )
+                ).is_success
+                res = await client.post(
+                    "/v1/completions", json=PROMPT | {"verification_mode": "off"}
+                )
+                assert res.status_code == 200
+                body = res.json()
+                assert body["model"]["id"] == MODELS[1]
+                assert body["routing"]["fallback_used"] is True
+                assert body["routing"]["fallback_reason"] == "openai_rate_limit"
+
+    asyncio.run(run())
