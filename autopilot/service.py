@@ -136,6 +136,20 @@ class Service:
                 )
                 conn.execute("DELETE FROM slots WHERE owner=?", (owner,))
 
+    def _cache_key(self, version, req):
+        canonical = json.dumps(
+            {
+                "version": version,
+                "task_type": req.task_type,
+                "prompt": req.prompt,
+                "required_fields": req.required_fields,
+                "labels": req.labels,
+                "max_output_tokens": req.max_output_tokens,
+            },
+            sort_keys=True,
+        )
+        return hashlib.sha256(canonical.encode()).hexdigest()
+
     async def complete(self, req, key):
         start = time.monotonic()
         deadline = start + req.timeout_seconds
@@ -146,6 +160,23 @@ class Service:
                 "Background verification needs short-lived content storage.",
             )
         version, policy = self.db.policy()
+        ttl = self.settings.response_cache_ttl
+        cache_key = (
+            self._cache_key(version, req)
+            if ttl > 0 and req.verification_mode != "background"
+            else None
+        )
+        if cache_key and not key:
+            with self.db.conn() as conn:
+                hit = conn.execute(
+                    "SELECT response FROM response_cache WHERE key=? AND expires>?",
+                    (cache_key, time.time()),
+                ).fetchone()
+            if hit:
+                cached = json.loads(hit["response"])
+                cached["cache_hit"] = True
+                cached["latency_ms"] = round((time.monotonic() - start) * 1000, 1)
+                return cached, 200
         fingerprint = hashlib.sha256(req.model_dump_json().encode()).hexdigest()
         request_id, duplicate = self.db.begin(
             key, fingerprint, req, version, self.settings.max_queue
@@ -160,6 +191,7 @@ class Service:
                 request_id, req, version, policy, start, deadline
             )
             expires = time.time() + self.settings.ttl if self.settings.store else None
+            response["cache_hit"] = False
             self.db.finish(
                 request_id,
                 response,
@@ -181,7 +213,14 @@ class Service:
                     }
                 )
             )
-            return response | {"content": content}, 200
+            result = response | {"content": content}
+            if cache_key and response.get("verification", {}).get("status") != "pending":
+                with self.db.conn(True) as conn:
+                    conn.execute(
+                        "INSERT OR REPLACE INTO response_cache VALUES (?,?,?)",
+                        (cache_key, json.dumps(result), time.time() + ttl),
+                    )
+            return result, 200
         except ApiError as exc:
             exc.request_id = request_id
             response = error_body(exc)

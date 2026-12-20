@@ -40,6 +40,9 @@ CREATE INDEX IF NOT EXISTS jobs_state ON jobs(state, available);
 CREATE TABLE IF NOT EXISTS retained_inputs (
   request_id TEXT PRIMARY KEY REFERENCES requests(id), payload TEXT NOT NULL, expires REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS response_cache (
+  key TEXT PRIMARY KEY, response TEXT NOT NULL, expires REAL NOT NULL
+);
 """
 
 
@@ -108,6 +111,7 @@ class DB:
 
     def purge(self, conn, now):
         conn.execute("DELETE FROM retained_inputs WHERE expires<=?", (now,))
+        conn.execute("DELETE FROM response_cache WHERE expires<=?", (now,))
         conn.execute(
             "UPDATE requests SET content=NULL WHERE content IS NOT NULL AND expires<=?",
             (now,),

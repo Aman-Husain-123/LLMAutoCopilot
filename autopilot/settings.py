@@ -91,6 +91,7 @@ class Settings:
     max_concurrency: int = 1
     models_cache_ttl: float = 60.0
     api_key: str = field(default="", repr=False)
+    response_cache_ttl: int = 0
 
     def __post_init__(self):
         if self.provider not in {"ollama", "openai"}:
@@ -101,6 +102,8 @@ class Settings:
             raise ValueError("MAX_CONCURRENCY must be at least 1")
         if self.models_cache_ttl < 0:
             raise ValueError("MODELS_CACHE_TTL_SECONDS must be non-negative")
+        if self.response_cache_ttl < 0:
+            raise ValueError("RESPONSE_CACHE_TTL_SECONDS must be non-negative")
 
     @classmethod
     def from_env(cls):
@@ -128,6 +131,7 @@ class Settings:
             max(1, int(os.getenv("MAX_CONCURRENCY") or default_concurrency)),
             max(0.0, float(os.getenv("MODELS_CACHE_TTL_SECONDS") or "60")),
             os.getenv("AUTOPILOT_API_KEY", "").strip(),
+            max(0, int(os.getenv("RESPONSE_CACHE_TTL_SECONDS") or "0")),
         )
 
     def seed(self):

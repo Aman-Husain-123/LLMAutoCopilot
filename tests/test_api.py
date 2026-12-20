@@ -712,3 +712,25 @@ def test_shadow_replay_compares_candidate_policy(state):
     assert body["items"][0]["actual_model"] == MODELS[0]
     assert body["items"][0]["candidate_model"] == MODELS[2]
     assert body["items"][0]["changed"] is True
+
+
+def test_response_cache_hit_skips_provider(tmp_path):
+    from fastapi.testclient import TestClient
+
+    fake = FakeProvider()
+    settings = Settings(
+        db=tmp_path / "cache.db",
+        classifier=tmp_path / "missing",
+        response_cache_ttl=300,
+    )
+    with TestClient(create_app(settings, fake)) as client:
+        req = PROMPT | {"verification_mode": "off"}
+        first = client.post("/v1/completions", json=req)
+        assert first.status_code == 200
+        assert first.json()["cache_hit"] is False
+        calls_after_first = len(fake.calls)
+        second = client.post("/v1/completions", json=req)
+        assert second.status_code == 200
+        assert second.json()["cache_hit"] is True
+        assert second.json()["content"] == first.json()["content"]
+        assert len(fake.calls) == calls_after_first
