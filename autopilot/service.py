@@ -295,12 +295,17 @@ class Service:
                     }
                 )
         elif req.verification_mode == "background":
-            sample = int(request_id[:12], 16) / 16**12 < policy.sample_rate
+            rate, adaptive_reason = self.effective_sample_rate(
+                policy, version, req.task_type
+            )
+            sample = int(request_id[:12], 16) / 16**12 < rate
             verification.update(
                 {
                     "status": "pending" if sample else "skipped",
                     "sampled": sample,
                     "reason": "queued" if sample else "not_sampled",
+                    "sample_rate_used": round(rate, 4),
+                    "adaptive_reason": adaptive_reason,
                 }
             )
             if sample:
@@ -343,6 +348,44 @@ class Service:
             content,
             job,
         )
+
+    def effective_sample_rate(self, policy, version, task_type):
+        if not policy.adaptive_sampling:
+            return policy.sample_rate, "static"
+        min_rate = (
+            policy.adaptive_min_rate
+            if policy.adaptive_min_rate is not None
+            else max(0.0, policy.sample_rate * 0.5)
+        )
+        max_rate = (
+            policy.adaptive_max_rate
+            if policy.adaptive_max_rate is not None
+            else min(1.0, max(policy.sample_rate * 2.0, 0.25))
+        )
+        with self.db.conn() as conn:
+            recent = conn.execute(
+                """SELECT r.response, j.result FROM requests r
+                LEFT JOIN jobs j ON r.id=j.request_id
+                WHERE r.version=? AND r.task=? AND r.status='ok'
+                ORDER BY r.created DESC LIMIT 20""",
+                (version, task_type),
+            ).fetchall()
+        if len(recent) < 10:
+            return max_rate, "new_policy_warmup"
+        evaluated = 0
+        failed = 0
+        for row in recent:
+            ver = json.loads(row["response"] or "{}").get("verification", {})
+            if row["result"]:
+                ver = ver | json.loads(row["result"])
+            status = ver.get("status")
+            if status in {"passed", "failed"}:
+                evaluated += 1
+                if status == "failed":
+                    failed += 1
+        if evaluated and (failed / evaluated) >= 0.10:
+            return max_rate, "failure_spike"
+        return min_rate, "stable_route"
 
     async def verify(
         self,
@@ -402,13 +445,21 @@ class Service:
                 "reference_answer_id": ref_id,
             }, ((reference, ref_id) if not match else None)
         evaluation = judge_messages(req, answer, reference)
-        judge_tokens = 1024 if ref.reasoning_effort not in (None, "none") else 128
-        if not fits(ref, evaluation, judge_tokens):
+        judge = next(
+            model
+            for model in policy.models
+            if model.id == (policy.judge_model or policy.reference_model)
+        )
+        judge_registry = installed.get(judge.id)
+        if not judge_registry:
+            return {"status": "inconclusive", "reason": "judge_unavailable"}, None
+        judge_tokens = 1024 if judge.reasoning_effort not in (None, "none") else 128
+        if not fits(judge, evaluation, judge_tokens):
             return {"status": "inconclusive", "reason": "rubric_context_budget"}, None
         judged, _ = await self.invoke(
             request_id,
-            ref,
-            registry.get("digest"),
+            judge,
+            judge_registry.get("digest"),
             "judge",
             evaluation,
             judge_tokens,
@@ -428,6 +479,7 @@ class Service:
             "score": a,
             "reference_score": b,
             "quality_gap": b - a,
+            "judge_model": judge.id,
             "reason": "rubric_score",
             "reference_answer_id": ref_id,
         }, (

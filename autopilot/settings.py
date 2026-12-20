@@ -29,10 +29,14 @@ class Model(BaseModel):
 class Policy(BaseModel):
     model_config = ConfigDict(extra="forbid")
     reference_model: str
+    judge_model: str | None = None
     models: list[Model] = Field(min_length=1, max_length=30)
     routes: dict[str, list[str]]
     minimum_confidence: float = Field(ge=0, le=1)
     sample_rate: float = Field(ge=0, le=1)
+    adaptive_sampling: bool = False
+    adaptive_min_rate: float | None = Field(default=None, ge=0, le=1)
+    adaptive_max_rate: float | None = Field(default=None, ge=0, le=1)
     judge_threshold: int = Field(default=4, ge=1, le=5)
     device_hour_usd: float | None = Field(default=None, ge=0, le=1_000_000)
 
@@ -44,6 +48,16 @@ class Policy(BaseModel):
             raise ValueError(
                 "Model IDs must be unique and the reference must be enabled"
             )
+        if self.judge_model is not None:
+            judge = models.get(self.judge_model)
+            if not judge or not judge.enabled:
+                raise ValueError("judge_model must reference an enabled model")
+        if (
+            self.adaptive_min_rate is not None
+            and self.adaptive_max_rate is not None
+            and self.adaptive_min_rate > self.adaptive_max_rate
+        ):
+            raise ValueError("adaptive_min_rate cannot exceed adaptive_max_rate")
         if set(self.routes) != set(TIERS):
             raise ValueError("Configure all three complexity tiers")
         for model in self.models:

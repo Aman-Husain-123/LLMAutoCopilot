@@ -605,3 +605,39 @@ def test_reasoning_reference_gets_larger_judge_budget(state):
     assert response.status_code == 200
     judge_calls = [item for item in seen if item[0] == "low" and item[2]]
     assert judge_calls and judge_calls[0][1] == 1024
+
+
+def test_decoupled_judge_model_and_adaptive_sampling(state):
+    client, fake, service = state
+    cfg = client.get("/v1/routing-config").json()
+    cfg["config"]["judge_model"] = MODELS[1]
+    cfg["config"]["adaptive_sampling"] = True
+    cfg["config"]["adaptive_min_rate"] = 0.05
+    cfg["config"]["adaptive_max_rate"] = 1.0
+    assert client.put(
+        "/v1/routing-config", json={"expected_version": 1, "config": cfg["config"]}
+    ).is_success
+    fake.responses.extend(
+        [
+            "Caching avoids recomputing results.",
+            "Caching avoids recomputing results.",
+            json.dumps({"answer_score": 5, "reference_score": 5}),
+        ]
+    )
+    res = client.post(
+        "/v1/completions",
+        json={
+            "prompt": "Why does caching help?",
+            "task_type": "qa",
+            "verification_mode": "strict",
+        },
+    )
+    assert res.status_code == 200
+    assert res.json()["verification"]["judge_model"] == MODELS[1]
+    detail = client.get(f"/v1/requests/{res.json()['request_id']}").json()
+    judge_attempts = [a for a in detail["attempts"] if a["purpose"] == "judge"]
+    assert judge_attempts and judge_attempts[0]["model"] == MODELS[1]
+    version, policy = service.db.policy()
+    rate, reason = service.effective_sample_rate(policy, version, "qa")
+    assert rate == 1.0
+    assert reason == "new_policy_warmup"
