@@ -1960,8 +1960,17 @@ function TestChatbot({
     if (!override) setPrompt("");
     setBusy(true);
 
+    const history = messages
+      .filter((m) => !m.pending && !m.error)
+      .slice(-20)
+      .map((m) => ({
+        role: m.role,
+        content: m.role === "user" ? m.prompt : (m.completion?.content ?? ""),
+      }))
+      .filter((m) => m.content.trim().length > 0);
     const payload: Record<string, unknown> = {
       prompt: text,
+      history,
       task_type: chosenTask,
       verification_mode: mode,
       max_output_tokens: chosenTask === "reasoning" ? Math.max(maxTokens, 4096) : maxTokens,

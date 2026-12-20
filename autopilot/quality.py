@@ -43,8 +43,13 @@ def messages_for(req):
         instructions += f" Return a JSON object with these keys: {json.dumps(req.required_fields)}. Use null for absent values."
     if req.task_type == "classification":
         instructions += f' Return a JSON object with one key "label" whose value is one of {json.dumps(req.labels)}.'
+    turns = [
+        {"role": turn.role, "content": turn.content}
+        for turn in getattr(req, "history", [])
+    ]
     return [
         {"role": "system", "content": instructions},
+        *turns,
         {"role": "user", "content": req.prompt},
     ]
 

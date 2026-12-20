@@ -142,6 +142,7 @@ class Service:
                 "version": version,
                 "task_type": req.task_type,
                 "prompt": req.prompt,
+                "history": [turn.model_dump() for turn in getattr(req, "history", [])],
                 "required_fields": req.required_fields,
                 "labels": req.labels,
                 "max_output_tokens": req.max_output_tokens,

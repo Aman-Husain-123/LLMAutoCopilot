@@ -5,9 +5,16 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from autopilot.settings import Policy
 
 
+class ChatTurn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=8192)
+
+
 class Completion(BaseModel):
     model_config = ConfigDict(extra="forbid")
     prompt: str = Field(min_length=1, max_length=65536)
+    history: list[ChatTurn] = Field(default_factory=list, max_length=20)
     task_type: Literal[
         "extraction", "classification", "qa", "summarization", "reasoning", "creative"
     ]

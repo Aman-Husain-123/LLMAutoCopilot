@@ -816,3 +816,33 @@ def test_sse_streaming_endpoint(state):
     assert "event: routing" in res.text
     assert "event: delta" in res.text
     assert "event: done" in res.text
+
+
+def test_multiturn_history_forwarded_to_provider(state):
+    client, fake, _ = state
+    captured = []
+    original = fake.send_request
+
+    async def spy(model, messages, max_tokens, seconds, schema=None):
+        captured.append(messages)
+        return await original(model, messages, max_tokens, seconds, schema)
+
+    fake.send_request = spy
+    res = client.post(
+        "/v1/completions",
+        json={
+            "prompt": "What is my name?",
+            "task_type": "qa",
+            "verification_mode": "off",
+            "history": [
+                {"role": "user", "content": "Hey my name is Aman."},
+                {"role": "assistant", "content": "Hi Aman! Nice to meet you."},
+            ],
+        },
+    )
+    assert res.status_code == 200
+    assert captured
+    roles = [m["role"] for m in captured[0]]
+    assert roles == ["system", "user", "assistant", "user"]
+    assert captured[0][1]["content"] == "Hey my name is Aman."
+    assert captured[0][3]["content"] == "What is my name?"
