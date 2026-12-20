@@ -103,14 +103,15 @@ async def run(args, folder):
         )
         if args.temperature == "warm":
             for model in policy.models:
+                warm_tokens = 64 if model.reasoning_effort not in (None, "none") else 16
                 warm = Completion(
                     prompt="Say OK.",
                     task_type="qa",
-                    max_output_tokens=8,
+                    max_output_tokens=warm_tokens,
                     verification_mode="off",
                 )
                 await provider.send_request(
-                    model, messages_for(warm), 8, 120, schema(warm)
+                    model, messages_for(warm), warm_tokens, 120, schema(warm)
                 )
         for index, item in enumerate(corp):
             order = list(policies)
