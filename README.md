@@ -436,9 +436,23 @@ python -m scripts.promote                        # Promote candidate only if rec
 
 ---
 
-## Measured Pilot Benchmark
+## Measured Pilot Benchmarks
 
-From the recorded local Ollama pilot ([`evidence/benchmark.json`](evidence/benchmark.json)) on **50 held-out synthetic prompts** across extraction, classification, short grounded Q&A, and reasoning (AMD EPYC CPU, 16 GB RAM, Ollama 0.40.6, background sampling 10%):
+### OpenAI Responses API (`evidence/benchmark.openai.json`)
+
+50 held-out synthetic prompt pairs across `classification`, `extraction`, `qa`, and `reasoning` against `gpt-6.3-astra` (warm start, 0 errors across all 150 runs):
+
+| Policy | Total inference time | Exact pass rate | p95 latency | Request errors | Time reduction | Quality gap |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Always run `gpt-6.3-astra` | 85.28 s | **100%** | 2.21 s | 0 | — | — |
+| **Static routing (`rules-v1`)** | **46.70 s** | **94%** | **1.52 s** | 0 | **-45.2%** | -6 pp |
+| **ML routing** | **67.60 s** | **100%** | 2.45 s | 0 | **-20.7%** | **0.0 pp** |
+
+*95% paired bootstrap intervals for ML routing: inference time reduction `[10.0%, 32.4%]`, quality gap `[0, 0]`.*
+
+### Local Ollama Pilot (`evidence/benchmark.json`)
+
+50 held-out synthetic prompts across extraction, classification, short grounded Q&A, and reasoning (AMD EPYC CPU, 16 GB RAM, Ollama 0.40.6, background sampling 10%):
 
 | Policy | Total inference time | Exact task pass rate | Request errors | Time reduction | Quality gap |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -446,7 +460,7 @@ From the recorded local Ollama pilot ([`evidence/benchmark.json`](evidence/bench
 | **Rules-based routing** | **82.72 s** | **56%** | **0** | **-47.3%** | **-2 pp** |
 | Classifier routing | 113.31 s | 52% | 0 | -27.8% | -6 pp |
 
-Rules-based routing remains the default because the prototype classifier exceeded the 5 percentage point quality-gap promotion gate.
+Rules-based routing remains the default on local Ollama because the prototype classifier exceeded the 5 percentage point quality-gap promotion gate there.
 
 ---
 
@@ -503,6 +517,8 @@ PersonalProject/
 
 ## Documentation Links
 
+- [`docs/LLM-Cost-Autopilot-Complete-Documentation.pdf`](docs/LLM-Cost-Autopilot-Complete-Documentation.pdf) — Complete documentation PDF
+- [`docs/LLM-Cost-Autopilot-Full-Story-720p.mp4`](docs/LLM-Cost-Autopilot-Full-Story-720p.mp4) — 720p full-story walkthrough video
 - [`docs/01-features.md`](docs/01-features.md) — Feature overview
 - [`docs/02-local-setup.md`](docs/02-local-setup.md) — Local setup guide
 - [`docs/03-architecture.md`](docs/03-architecture.md) — Architecture design
