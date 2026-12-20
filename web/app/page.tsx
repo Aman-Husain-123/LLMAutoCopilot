@@ -129,6 +129,7 @@ type Completion = {
     reasons: string[];
     exclusions?: Record<string, string>;
     fallback_used: boolean;
+    fallback_reason?: string | null;
     initial_model?: string;
   };
   usage?: {
@@ -137,7 +138,17 @@ type Completion = {
     status: string;
   };
   accounting?: Accounting;
-  verification: { status: string; mode?: string; sampled?: boolean; reason?: string; score?: number | null };
+  cache_hit?: boolean;
+  verification: {
+    status: string;
+    mode?: string;
+    sampled?: boolean;
+    reason?: string;
+    score?: number | null;
+    judge_model?: string | null;
+    sample_rate_used?: number;
+    adaptive_reason?: string;
+  };
   latency_ms: number;
 };
 type Detail = {
@@ -1367,6 +1378,38 @@ function PolicyEditor({
   >([]);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
+  const [shadowBusy, setShadowBusy] = useState(false);
+  const [shadowReport, setShadowReport] = useState<{
+    evaluated_count: number;
+    changed_count: number;
+    by_actual_model: Record<string, number>;
+    by_candidate_model: Record<string, number>;
+    items: {
+      request_id: string;
+      task_type: string;
+      tier: string;
+      actual_model: string | null;
+      candidate_model: string | null;
+      changed: boolean;
+      source: string;
+    }[];
+  }>();
+  async function runShadowReplay() {
+    setShadowBusy(true);
+    setStatus("");
+    try {
+      const report = await api<NonNullable<typeof shadowReport>>("shadow/replay", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ candidate_config: JSON.parse(draft), limit: 25 }),
+      });
+      setShadowReport(report);
+    } catch (e) {
+      setStatus((e as Error).message);
+    } finally {
+      setShadowBusy(false);
+    }
+  }
   useEffect(() => {
     api<typeof versions>("routing-config/versions")
       .then(setVersions)
@@ -1436,6 +1479,15 @@ function PolicyEditor({
         </label>
         <label>
           Policy JSON
+          <small>
+            Supports optional <code className="mono">judge_model</code>,{" "}
+            <code className="mono">adaptive_sampling</code> (
+            <code className="mono">adaptive_min_rate</code> /{" "}
+            <code className="mono">adaptive_max_rate</code>), per-model{" "}
+            <code className="mono">provider</code>, and{" "}
+            <code className="mono">input_usd_per_million</code> /{" "}
+            <code className="mono">output_usd_per_million</code>.
+          </small>
           <textarea
             className="mono"
             value={draft}
@@ -1457,6 +1509,15 @@ function PolicyEditor({
           <button
             type="button"
             className="secondary"
+            disabled={shadowBusy}
+            onClick={() => void runShadowReplay()}
+          >
+            <FlaskConical size={14} />{" "}
+            {shadowBusy ? "Replaying…" : "Shadow replay (dry run)"}
+          </button>
+          <button
+            type="button"
+            className="secondary"
             onClick={() => {
               setDraft(JSON.stringify(config.config, null, 2));
               void reload();
@@ -1466,6 +1527,61 @@ function PolicyEditor({
           </button>
         </div>
       </form>
+      {shadowReport && (
+        <section className="card panel table-card" style={{ marginTop: 16 }}>
+          <div className="panel-heading">
+            <div>
+              <h2>Shadow replay results</h2>
+              <p>
+                {shadowReport.evaluated_count} requests evaluated ·{" "}
+                {shadowReport.changed_count} would route to a different model
+              </p>
+            </div>
+            <button
+              type="button"
+              className="icon"
+              aria-label="Close shadow replay"
+              onClick={() => setShadowReport(undefined)}
+            >
+              <X size={16} />
+            </button>
+          </div>
+          {shadowReport.items.length > 0 ? (
+            <div className="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Request</th>
+                    <th>Task</th>
+                    <th>Tier</th>
+                    <th>Actual model</th>
+                    <th>Candidate model</th>
+                    <th>Changed</th>
+                    <th>Source</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {shadowReport.items.map((item) => (
+                    <tr key={item.request_id}>
+                      <td className="mono">{item.request_id.slice(0, 8)}</td>
+                      <td>{item.task_type}</td>
+                      <td>{item.tier}</td>
+                      <td className="mono">{item.actual_model ?? "—"}</td>
+                      <td className="mono">{item.candidate_model ?? "—"}</td>
+                      <td>
+                        <Badge value={item.changed ? "pending" : "passed"} />
+                      </td>
+                      <td>{pretty(item.source)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="empty">No completed requests yet to replay.</div>
+          )}
+        </section>
+      )}
     </>
   );
 }
@@ -1580,11 +1696,39 @@ function Audit({ id, close }: { id: string; close: () => void }) {
         {detail && (
           <>
             <div className="result-title">
-              <strong>{detail.response.model?.id ?? "No answer"}</strong>
-              <Badge value={detail.verification?.status} />
+              <strong>
+                {detail.response.model?.id ?? "No answer"}
+                {detail.response.model?.provider && (
+                  <small className="muted mono" style={{ marginLeft: 8 }}>
+                    {detail.response.model.provider}
+                  </small>
+                )}
+              </strong>
+              <div className="actions">
+                {detail.response.cache_hit && (
+                  <span className="badge ready">
+                    <i /> cache hit
+                  </span>
+                )}
+                <Badge value={detail.verification?.status} />
+              </div>
             </div>
             {detail.verification?.reason && (
               <p className="muted">{pretty(detail.verification.reason)}</p>
+            )}
+            {(detail.verification?.judge_model ||
+              detail.verification?.adaptive_reason) && (
+              <p className="muted">
+                {detail.verification?.judge_model &&
+                  `Judge: ${detail.verification.judge_model}`}
+                {detail.verification?.judge_model &&
+                  detail.verification?.adaptive_reason &&
+                  " · "}
+                {detail.verification?.adaptive_reason &&
+                  `Sampling: ${pretty(detail.verification.adaptive_reason)} (${pct(
+                    detail.verification.sample_rate_used,
+                  )})`}
+              </p>
             )}
             {detail.response.content && (
               <>
@@ -1640,6 +1784,14 @@ function Audit({ id, close }: { id: string; close: () => void }) {
                       {detail.response.routing.reasons.map(pretty).join(", ")}
                     </dd>
                   </div>
+                  {detail.response.routing.fallback_reason && (
+                    <div>
+                      <dt>Fallback reason</dt>
+                      <dd className="mono">
+                        {pretty(detail.response.routing.fallback_reason)}
+                      </dd>
+                    </div>
+                  )}
                   {detail.response.model?.digest && (
                     <div>
                       <dt>Model digest</dt>
@@ -1658,6 +1810,7 @@ function Audit({ id, close }: { id: string; close: () => void }) {
                   <span className="mono">
                     {attempt.model}
                     <small>
+                      {attempt.provider ? attempt.provider + " · " : ""}
                       {pretty(attempt.purpose)} · {attempt.status}
                     </small>
                   </span>
@@ -1975,6 +2128,11 @@ function TestChatbot({
                               {usd(acct.estimated_token_cost_usd)} est.
                             </span>
                           )}
+                          {comp.cache_hit && (
+                            <span className="badge ready">
+                              <i /> cache hit
+                            </span>
+                          )}
                           <Badge
                             value={
                               det?.verification?.status ??
@@ -1984,6 +2142,9 @@ function TestChatbot({
                           {comp.routing.fallback_used && (
                             <span className="badge inconclusive">
                               <i /> fallback
+                              {comp.routing.fallback_reason
+                                ? ` (${pretty(comp.routing.fallback_reason)})`
+                                : ""}
                             </span>
                           )}
                         </div>

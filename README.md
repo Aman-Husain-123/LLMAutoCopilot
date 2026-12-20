@@ -310,6 +310,7 @@ All variables are read from `.env` by the backend (`autopilot/settings.py`).
 | `MAX_QUEUE` | `64` | Maximum queued capacity before returning `429`. |
 | `MAX_CONCURRENCY` | `1` (`ollama`) / `8` (`openai`) | Max concurrent inference slots shared by API and worker. |
 | `MODELS_CACHE_TTL_SECONDS` | `60` | TTL cache for provider `/models` registry lookups (`0` disables caching). |
+| `RESPONSE_CACHE_TTL_SECONDS` | `0` | Exact-match response cache TTL in seconds (`0` disables caching; skips provider calls on repeated non-background prompts). |
 | `AUTOPILOT_API_KEY` | *(empty)* | Optional API key protecting `/v1/*` routes (`Authorization: Bearer` or `X-API-Key`). Forwarded server-side by the Next.js proxy. |
 
 ---
@@ -345,8 +346,10 @@ Adjust model IDs to match models your account/host has access to. Remember that 
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `GET` | `/health/live` | Liveness probe (no inference). |
-| `GET` | `/health/ready` | Checks DB readiness and whether all enabled policy models are available. |
-| `POST` | `/v1/completions` | Route and answer a prompt. Supports optional `Idempotency-Key` header. |
+| `GET` | `/health/ready` | Checks DB readiness and live provider model availability (bypasses registry cache). |
+| `GET` | `/metrics` | Prometheus `text/plain; version=0.0.4` metrics exposition for Grafana/Datadog. |
+| `POST` | `/v1/completions` | Route and answer a prompt. Supports `Idempotency-Key`, exact cache hits (`cache_hit`), and automatic failover (`fallback_reason`). |
+| `POST` | `/v1/shadow/replay` | Dry-run compare a candidate policy against recent requests (zero extra LLM calls). |
 | `GET` | `/v1/models` | List configured models, availability, digests, context limits, and reference flag. |
 | `GET` | `/v1/requests` | Filterable request list (`limit`, `task`, `version`, `model`, `mode`, `start`, `end`). |
 | `GET` | `/v1/requests/{id}` | Full request audit trail, per-attempt usage, verification result, and separate correction. |
@@ -394,11 +397,11 @@ curl -s http://127.0.0.1:8000/v1/completions \
 Available at **http://127.0.0.1:3000** (fully responsive across desktop, tablet, and mobile, with a **Dark / Light theme toggle** in the top bar that remembers your choice and respects system preference):
 
 1. **Overview** — Total requests, inference time, verification pass rate, p95/p50 latency, model distribution, quality checks by mode, clickable **Recent latency trend** bar chart, benchmark summary strip, and recent requests.
-2. **Test chatbot** — Chat-style testing interface with starter prompt chips, inline task/verification/`max tokens` (`256`–`8192`) controls, live per-reply metric pills (model, tier, latency, tokens, estimated cost, verification, fallback), and an expandable **Behind the scenes** routing/attempts inspector.
+2. **Test chatbot** — Chat-style testing interface with starter prompt chips, inline task/verification/`max tokens` (`256`–`8192`) controls, live pipeline step animation, per-reply metric pills (model, tier, latency, tokens, estimated cost, `cache hit`, verification, `fallback` + reason), and an expandable **Behind the scenes** routing/attempts inspector.
 3. **Playground** — Send structured prompts across any task type and verification mode and inspect the routed model, reasons, latency, and output immediately.
-4. **Request log** — Filter by task, model, mode, policy version, time range, or live text search (ID, model, task, tier, verification); click any request to open the audit drawer with copy buttons, per-attempt usage, and feedback form; export **CSV** (`autopilot-audit.csv`) or **JSON** (`autopilot-audit.json`).
+4. **Request log** — Filter by task, model, mode, policy version, time range, or live text search (ID, model, task, tier, verification); click any request to open the audit drawer with copy buttons, per-attempt provider/usage, `judge_model`, adaptive sampling info, `fallback_reason`, and feedback form; export **CSV** (`autopilot-audit.csv`) or **JSON** (`autopilot-audit.json`).
 5. **Models** — View availability/readiness, context budget, priority rank, measured estimate, digest, and allowed tasks.
-6. **Routing policy** — Edit and save versioned routing policies with optimistic locking (`expected_version`) and inspect/restore prior versions.
+6. **Routing policy** — Edit and save versioned routing policies (supports `judge_model`, `adaptive_sampling`, per-model `provider`, and token pricing) with optimistic locking (`expected_version`), **Shadow replay (dry run)** diff table, and prior version loading.
 7. **Benchmarks** — Compare routing policies against the always-reference baseline using held-out evaluation reports.
 
 ---
