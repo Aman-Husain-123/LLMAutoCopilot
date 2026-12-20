@@ -172,7 +172,11 @@ class OpenAI:
                         "content": [
                             {"type": "input_text", "text": msg["content"]},
                             *[
-                                {"type": "input_image", "image_url": url}
+                                {
+                                    "type": "input_image",
+                                    "image_url": url,
+                                    "detail": "low",
+                                }
                                 for url in images
                             ],
                         ],

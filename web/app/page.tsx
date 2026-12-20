@@ -1927,7 +1927,7 @@ function TestChatbot({
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [prompt, setPrompt] = useState("");
   const [taskType, setTaskType] = useState("qa");
-  const [mode, setMode] = useState("strict");
+  const [mode, setMode] = useState("off");
   const [maxTokens, setMaxTokens] = useState(1024);
   const [images, setImages] = useState<string[]>([]);
   const [options, setOptions] = useState("order_id, vendor, total");
@@ -1976,7 +1976,12 @@ function TestChatbot({
       images,
       task_type: chosenTask,
       verification_mode: mode,
-      max_output_tokens: chosenTask === "reasoning" ? Math.max(maxTokens, 4096) : maxTokens,
+      max_output_tokens:
+        chosenTask === "reasoning"
+          ? Math.max(maxTokens, 4096)
+          : images.length > 0
+            ? Math.max(maxTokens, 2048)
+            : maxTokens,
       timeout_seconds: 120,
     };
     setImages([]);
