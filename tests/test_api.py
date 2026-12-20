@@ -804,3 +804,15 @@ def test_rbac_admin_key_protects_policy_updates(tmp_path):
             ).status_code
             == 200
         )
+
+
+def test_sse_streaming_endpoint(state):
+    client, _, _ = state
+    res = client.post(
+        "/v1/completions/stream", json=PROMPT | {"verification_mode": "off"}
+    )
+    assert res.status_code == 200
+    assert "text/event-stream" in res.headers["content-type"]
+    assert "event: routing" in res.text
+    assert "event: delta" in res.text
+    assert "event: done" in res.text

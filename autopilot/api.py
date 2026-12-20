@@ -12,7 +12,7 @@ from uuid import uuid4
 
 from fastapi import FastAPI, Header, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 
 from autopilot.contracts import ApiError, Completion, Feedback, ShadowReplay, UpdatePolicy
 from autopilot.db import DB, public_status, summarize_attempts
@@ -150,6 +150,46 @@ def create_app(settings=None, provider=None):
         return JSONResponse(
             response, status, headers={"Retry-After": "3"} if status == 429 else None
         )
+
+    @app.post("/v1/completions/stream")
+    async def complete_stream(
+        payload: Completion,
+        request: Request,
+        idempotency_key: str | None = Header(
+            default=None, max_length=128, min_length=1
+        ),
+    ):
+        async def events():
+            try:
+                response, status = await request.app.state.service.complete(
+                    payload, idempotency_key
+                )
+            except ApiError as exc:
+                yield f"event: error\ndata: {json.dumps(error_body(exc))}\n\n"
+                return
+            if status >= 400:
+                yield f"event: error\ndata: {json.dumps(response)}\n\n"
+                return
+            yield (
+                "event: routing\ndata: "
+                + json.dumps(
+                    {
+                        "request_id": response["request_id"],
+                        "model": response["model"],
+                        "routing": response["routing"],
+                        "cache_hit": response.get("cache_hit", False),
+                    }
+                )
+                + "\n\n"
+            )
+            text = response.get("content") or ""
+            chunk_size = 64
+            for i in range(0, len(text), chunk_size):
+                yield f"event: delta\ndata: {json.dumps({'text': text[i : i + chunk_size]})}\n\n"
+            summary = {k: v for k, v in response.items() if k != "content"}
+            yield f"event: done\ndata: {json.dumps(summary)}\n\n"
+
+        return StreamingResponse(events(), media_type="text/event-stream")
 
     @app.get("/v1/models")
     async def models(request: Request):
