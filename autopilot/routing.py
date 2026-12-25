@@ -28,15 +28,22 @@ CONSTRAINTS = {
 
 
 def features(prompt, task, option_count=0):
-    words = re.findall(r"[\w-]+", prompt.lower())
+    lowered = prompt.lower()
+    words = re.findall(r"[\w-]+", lowered)
     unique = set(words)
+    constraint_count = sum(
+        bool(re.search(rf"(?<!\w){re.escape(term)}(?!\w)", lowered))
+        if " " in term
+        else term in unique
+        for term in CONSTRAINTS
+    )
     return {
         "text": f"{task} {prompt}",
         "numbers": [
             len(prompt),
             len(words),
             len(unique & COMPLEX),
-            len(unique & CONSTRAINTS),
+            constraint_count,
             len(re.findall(r"\d+", prompt)),
             option_count,
             prompt.count("\n"),

@@ -917,3 +917,11 @@ def test_multimodal_image_input_validation_and_forwarding(state):
     )
     assert ok.status_code == 200
     assert captured[-1][-1]["images"] == [valid_img]
+
+
+def test_multiword_constraint_at_least_matches():
+    from autopilot.routing import features
+
+    # Both single-word ("must") and multi-word ("at least") constraints must count.
+    row = features("You must include at least 3 examples.", "qa")
+    assert row["numbers"][3] == 3

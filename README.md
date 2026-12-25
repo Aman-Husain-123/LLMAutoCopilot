@@ -514,7 +514,7 @@ PersonalProject/
 - **No silent cloud storage:** OpenAI requests send `store: false` to the Responses API.
 - **Minimal local retention:** `STORE_CONTENT` defaults to `false`. When enabled, retained prompts expire automatically after `CONTENT_TTL_SECONDS` (default 24h).
 - **Safe error messages:** Upstream provider response bodies are never forwarded to clients so prompts or credentials cannot leak.
-- **Intended scope:** Built for a **trusted single user on localhost** — there is no authentication/RBAC layer in front of the dashboard or API. Do not expose ports `3000` or `8000` directly to the public internet.
+- **Intended scope:** Built for a trusted local or single-host team deployment. Auth (`AUTOPILOT_API_KEY`), admin RBAC (`AUTOPILOT_ADMIN_KEY`), per-key rate limiting (`RATE_LIMIT_PER_MINUTE`), and daily spend caps (`DAILY_BUDGET_USD`) are all available via `.env` and should be enabled before exposing ports publicly.
 - **Cost accounting:** Cloud `provider_charge_usd` is intentionally `null` because billed dollars are not calculated from static pricing tables.
 
 ---
